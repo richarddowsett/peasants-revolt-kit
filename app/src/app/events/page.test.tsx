@@ -398,9 +398,15 @@ describe('ClubEventsPage (/events)', () => {
   });
 
   it('displays the ticket sale deadline on event cards, detail metadata bar, and purchase form', async () => {
-    const saleEnd = '2026-11-20T18:00:00.000Z';
-    const eventStart = '2026-11-25T19:00:00.000Z';
-    const saleStart = '2026-10-01T00:00:00.000Z';
+    const saleStart = new Date(Date.now() - 7 * 86400 * 1000).toISOString();
+    const saleEndDate = new Date(Date.now() + 10 * 86400 * 1000);
+    const saleEnd = saleEndDate.toISOString();
+    const eventStart = new Date(Date.now() + 15 * 86400 * 1000).toISOString();
+    const expectedDeadlineDateText = saleEndDate.toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
 
     const eventWithDeadline = {
       event: {
@@ -438,7 +444,7 @@ describe('ClubEventsPage (/events)', () => {
     const cardDeadline = screen.getByTestId('event-card-sale-deadline');
     expect(cardDeadline).toBeInTheDocument();
     expect(cardDeadline).toHaveTextContent(/Ticket Deadline:/i);
-    expect(cardDeadline).toHaveTextContent(/20 November 2026/i);
+    expect(cardDeadline).toHaveTextContent(expectedDeadlineDateText);
 
     // Click into detail view
     fireEvent.click(screen.getByTestId('event-card'));
@@ -451,23 +457,26 @@ describe('ClubEventsPage (/events)', () => {
     const detailDeadlineTile = screen.getByTestId('event-detail-sale-deadline');
     expect(detailDeadlineTile).toBeInTheDocument();
     expect(detailDeadlineTile).toHaveTextContent(/Ticket Deadline/i);
-    expect(detailDeadlineTile).toHaveTextContent(/20 November 2026/i);
+    expect(detailDeadlineTile).toHaveTextContent(expectedDeadlineDateText);
 
     // 3. Purchase form shows ticket deadline banner
     const deadlineBanner = screen.getByTestId('ticket-deadline-banner');
     expect(deadlineBanner).toBeInTheDocument();
     expect(deadlineBanner).toHaveTextContent(/Ticket Sales Deadline:/i);
-    expect(deadlineBanner).toHaveTextContent(/20 November 2026/i);
+    expect(deadlineBanner).toHaveTextContent(expectedDeadlineDateText);
   });
 
   it('displays Free Event on cards and handles free ticket booking with Order Complete and no Monzo link', async () => {
+    const freeSaleStart = new Date(Date.now() - 7 * 86400 * 1000).toISOString();
+    const freeEventStart = new Date(Date.now() + 14 * 86400 * 1000).toISOString();
+
     const freeEventWithStats = {
       event: {
         id: 'evt_free_1',
         title: 'Free Community 5K Social',
         description: 'Casual 5k morning run for club members',
-        startDate: '2026-12-05T09:00:00.000Z',
-        saleStartAt: '2026-11-01T00:00:00.000Z',
+        startDate: freeEventStart,
+        saleStartAt: freeSaleStart,
         maxTickets: 40,
         ticketPrice: 0,
         isFree: true,
@@ -488,7 +497,7 @@ describe('ClubEventsPage (/events)', () => {
       id: 'PRRC-EVT-2026-0042',
       eventId: 'evt_free_1',
       eventTitle: 'Free Community 5K Social',
-      eventStartDate: '2026-12-05T09:00:00.000Z',
+      eventStartDate: freeEventStart,
       eventAddress: 'Brentwood Common',
       userName: 'Free Runner',
       userEmail: 'free@example.com',
