@@ -360,6 +360,7 @@ export async function previewEventBroadcastEmail(
     markdownBody: string;
     includeEventDetails?: boolean;
     replyTo?: string;
+    sampleRecipientName?: string;
   }
 ) {
   const res = await fetch(

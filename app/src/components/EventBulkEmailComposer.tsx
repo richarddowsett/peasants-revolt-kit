@@ -8,6 +8,8 @@ import {
   ArrowRight,
   Bold,
   CheckCircle2,
+  Columns2,
+  Edit3,
   Eye,
   Heading2,
   History,
@@ -19,13 +21,17 @@ import {
   Search,
   Send,
   ShieldCheck,
+  User,
   Users,
 } from 'lucide-react';
 import {
+  applyRecipientPersonalization,
   ClubEventWithStats,
   EventBroadcastEmailPreview,
   EventBroadcastEmailRecord,
   EventEmailRecipient,
+  formatRecipientGreetingName,
+  RECIPIENT_NAME_PLACEHOLDER,
   SendEventBroadcastEmailResponse,
 } from '@/domain/models/ClubEvent';
 import {
@@ -36,8 +42,10 @@ import {
   sendEventBroadcastEmail,
 } from '@/lib/api';
 import { isUnauthorizedError, notifyAdminUnauthorized } from '@/lib/adminSession';
+import MarkdownPreview from './MarkdownPreview';
 
 type WizardStep = 'compose' | 'preview' | 'recipients' | 'sent';
+type MarkdownEditorMode = 'write' | 'preview' | 'split';
 
 interface EventBulkEmailComposerProps {
   initialEventId?: string | null;
@@ -70,6 +78,7 @@ export default function EventBulkEmailComposer({
   const [replyTo, setReplyTo] = useState('');
   const [includeEventDetails, setIncludeEventDetails] = useState(true);
   const [markdownBody, setMarkdownBody] = useState('');
+  const [editorMode, setEditorMode] = useState<MarkdownEditorMode>('write');
   const [preview, setPreview] = useState<EventBroadcastEmailPreview | null>(null);
   const [recipientSearch, setRecipientSearch] = useState('');
 
@@ -176,9 +185,23 @@ export default function EventBulkEmailComposer({
     );
   }, [recipients, recipientSearch]);
 
+  // Sample attendee name used to preview the {{name}} placeholder before sending
+  const sampleRecipientName = useMemo(() => {
+    const firstSelected = recipients.find((r) => selectedEmails.has(r.email));
+    const sample = firstSelected || recipients[0];
+    return sample ? formatRecipientGreetingName(sample.attendeeNames) : 'Jane Runner';
+  }, [recipients, selectedEmails]);
+
+  const hasNamePlaceholder = /\{\{\s*name\s*\}\}/i.test(`${subject}\n${markdownBody}`);
+  const personalizedMarkdownPreview = applyRecipientPersonalization(
+    markdownBody,
+    sampleRecipientName
+  );
+
   const handleEventSwitch = async (nextEventId: string) => {
     setSelectedEventId(nextEventId);
     setStep('compose');
+    setEditorMode('write');
     setPreview(null);
     setLastSendResult(null);
     setErrorMessage(null);
@@ -194,7 +217,7 @@ export default function EventBulkEmailComposer({
   };
 
   const applyMarkdownFormatting = (
-    type: 'heading' | 'bold' | 'italic' | 'list' | 'link'
+    type: 'heading' | 'bold' | 'italic' | 'list' | 'link' | 'name'
   ) => {
     const textarea = textareaRef.current;
     const start = textarea ? textarea.selectionStart : markdownBody.length;
@@ -245,6 +268,12 @@ export default function EventBulkEmailComposer({
         selectionOffsetEnd = replacement.length - 1;
         break;
       }
+      case 'name': {
+        replacement = RECIPIENT_NAME_PLACEHOLDER;
+        selectionOffsetStart = replacement.length;
+        selectionOffsetEnd = replacement.length;
+        break;
+      }
     }
 
     const nextBody =
@@ -274,6 +303,7 @@ export default function EventBulkEmailComposer({
         markdownBody,
         includeEventDetails,
         ...(replyTo.trim() ? { replyTo: replyTo.trim() } : {}),
+        sampleRecipientName,
       });
       setPreview(generated);
       setStep('preview');
@@ -364,6 +394,7 @@ export default function EventBulkEmailComposer({
   const handleStartNewEmail = () => {
     setSubject('');
     setMarkdownBody('');
+    setEditorMode('write');
     setReplyTo('');
     setIncludeEventDetails(true);
     setPreview(null);
@@ -437,7 +468,8 @@ export default function EventBulkEmailComposer({
                   Send Bulk Event Email
                 </h1>
                 <p className="text-xs text-slate-500">
-                  Compose in Markdown, preview with the club header, and send privately via BCC.
+                  Compose in Markdown, preview with the club header, and send each ticket holder
+                  their own individual email.
                 </p>
               </div>
             </div>
@@ -640,89 +672,202 @@ export default function EventBulkEmailComposer({
             </div>
 
             <div>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-1.5">
-                <label
-                  htmlFor={bodyTextareaId}
-                  className="block text-xs font-extrabold uppercase tracking-wider text-slate-700"
-                >
-                  Email Body (Markdown) *
-                </label>
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 mb-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    htmlFor={bodyTextareaId}
+                    className="block text-xs font-extrabold uppercase tracking-wider text-slate-700"
+                  >
+                    Email Body (Markdown) *
+                  </label>
 
-                {/* Quick Markdown Formatting Toolbar */}
-                <div
-                  role="toolbar"
-                  aria-label="Markdown formatting"
-                  className="inline-flex flex-wrap items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl p-1"
-                >
-                  <button
-                    type="button"
-                    onClick={() => applyMarkdownFormatting('heading')}
-                    aria-label="Insert Heading"
-                    title="Heading (## )"
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
+                  {/* Write / Preview / Split View Tabs */}
+                  <div
+                    role="tablist"
+                    aria-label="Markdown editor view"
+                    className="inline-flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1"
                   >
-                    <Heading2 className="w-3.5 h-3.5" />
-                    <span>Heading</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyMarkdownFormatting('bold')}
-                    aria-label="Insert Bold"
-                    title="Bold (**text**)"
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
-                  >
-                    <Bold className="w-3.5 h-3.5" />
-                    <span>Bold</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyMarkdownFormatting('italic')}
-                    aria-label="Insert Italic"
-                    title="Italic (*text*)"
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
-                  >
-                    <Italic className="w-3.5 h-3.5" />
-                    <span>Italic</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyMarkdownFormatting('list')}
-                    aria-label="Insert Bullet List"
-                    title="Bullet List (- item)"
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
-                  >
-                    <List className="w-3.5 h-3.5" />
-                    <span>List</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyMarkdownFormatting('link')}
-                    aria-label="Insert Link"
-                    title="Link ([text](https://...))"
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
-                  >
-                    <Link2 className="w-3.5 h-3.5" />
-                    <span>Link</span>
-                  </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={editorMode === 'write'}
+                      data-testid="markdown-tab-write"
+                      onClick={() => setEditorMode('write')}
+                      className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-lg text-xs font-extrabold transition ${
+                        editorMode === 'write'
+                          ? 'bg-white text-[#525e3e] shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Write</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={editorMode === 'preview'}
+                      data-testid="markdown-tab-preview"
+                      onClick={() => setEditorMode('preview')}
+                      className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-lg text-xs font-extrabold transition ${
+                        editorMode === 'preview'
+                          ? 'bg-white text-[#525e3e] shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={editorMode === 'split'}
+                      data-testid="markdown-tab-split"
+                      onClick={() => setEditorMode('split')}
+                      className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-lg text-xs font-extrabold transition ${
+                        editorMode === 'split'
+                          ? 'bg-white text-[#525e3e] shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Columns2 className="w-3.5 h-3.5" />
+                      <span>Split</span>
+                    </button>
+                  </div>
                 </div>
+
+                {/* Quick Markdown Formatting Toolbar (shown in Write & Split modes) */}
+                {editorMode !== 'preview' && (
+                  <div
+                    role="toolbar"
+                    aria-label="Markdown formatting"
+                    className="inline-flex flex-wrap items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl p-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applyMarkdownFormatting('heading')}
+                      aria-label="Insert Heading"
+                      title="Heading (## )"
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
+                    >
+                      <Heading2 className="w-3.5 h-3.5" />
+                      <span>Heading</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyMarkdownFormatting('bold')}
+                      aria-label="Insert Bold"
+                      title="Bold (**text**)"
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
+                    >
+                      <Bold className="w-3.5 h-3.5" />
+                      <span>Bold</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyMarkdownFormatting('italic')}
+                      aria-label="Insert Italic"
+                      title="Italic (*text*)"
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
+                    >
+                      <Italic className="w-3.5 h-3.5" />
+                      <span>Italic</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyMarkdownFormatting('list')}
+                      aria-label="Insert Bullet List"
+                      title="Bullet List (- item)"
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
+                    >
+                      <List className="w-3.5 h-3.5" />
+                      <span>List</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyMarkdownFormatting('link')}
+                      aria-label="Insert Link"
+                      title="Link ([text](https://...))"
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold transition"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Link</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="markdown-insert-name-btn"
+                      onClick={() => applyMarkdownFormatting('name')}
+                      aria-label="Insert recipient name placeholder"
+                      title="Insert {{name}} — replaced with each recipient's ticket name"
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-[#f2f5ec] hover:bg-white text-[#525e3e] text-xs font-extrabold transition"
+                    >
+                      <User className="w-3.5 h-3.5" />
+                      <span>{'{{name}}'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
-              <textarea
-                id={bodyTextareaId}
-                ref={textareaRef}
-                data-testid="bulk-email-body-textarea"
-                required
-                rows={11}
-                placeholder={`Hi everyone,\n\nWe're looking forward to seeing you! Here are a few key details:\n\n- **Arrival:** Please arrive 15 minutes early with your QR ticket ready\n- **Dress code:** Club kit or festive gear\n\nSee you there,\n**Peasants Revolt Running Club**`}
-                value={markdownBody}
-                onChange={(e) => setMarkdownBody(e.target.value)}
-                className="w-full px-4 py-3 rounded-2xl border border-slate-300 bg-white text-sm font-mono leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#9ba582]"
-              />
+              {editorMode === 'write' ? (
+                <textarea
+                  id={bodyTextareaId}
+                  ref={textareaRef}
+                  data-testid="bulk-email-body-textarea"
+                  required
+                  rows={11}
+                  placeholder={`Hi everyone,\n\nWe're looking forward to seeing you! Here are a few key details:\n\n- **Arrival:** Please arrive 15 minutes early with your QR ticket ready\n- **Dress code:** Club kit or festive gear\n\nSee you there,\n**Peasants Revolt Running Club**`}
+                  value={markdownBody}
+                  onChange={(e) => setMarkdownBody(e.target.value)}
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-300 bg-white text-sm font-mono leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#9ba582]"
+                />
+              ) : editorMode === 'preview' ? (
+                <MarkdownPreview
+                  markdown={personalizedMarkdownPreview}
+                  data-testid="markdown-text-preview"
+                  emptyPlaceholder="Nothing to preview yet — switch to Write to enter your Markdown message."
+                  className="min-h-[268px]"
+                />
+              ) : (
+                <div
+                  data-testid="markdown-split-container"
+                  className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch"
+                >
+                  <textarea
+                    id={bodyTextareaId}
+                    ref={textareaRef}
+                    data-testid="bulk-email-body-textarea"
+                    required
+                    rows={11}
+                    placeholder={`Hi everyone,\n\nWe're looking forward to seeing you! Here are a few key details:\n\n- **Arrival:** Please arrive 15 minutes early with your QR ticket ready\n- **Dress code:** Club kit or festive gear\n\nSee you there,\n**Peasants Revolt Running Club**`}
+                    value={markdownBody}
+                    onChange={(e) => setMarkdownBody(e.target.value)}
+                    className="w-full h-full min-h-[268px] px-4 py-3 rounded-2xl border border-slate-300 bg-white text-sm font-mono leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#9ba582]"
+                  />
+                  <MarkdownPreview
+                    markdown={personalizedMarkdownPreview}
+                    data-testid="markdown-text-preview"
+                    emptyPlaceholder="Live Markdown preview will appear here as you type..."
+                    className="min-h-[268px] h-full"
+                  />
+                </div>
+              )}
+
+              {editorMode !== 'write' && hasNamePlaceholder && (
+                <p
+                  data-testid="name-placeholder-preview-note"
+                  className="text-[11px] text-[#525e3e] font-semibold mt-1.5"
+                >
+                  Previewing <code>{'{{name}}'}</code> as &ldquo;{sampleRecipientName}&rdquo; —
+                  each recipient sees their own ticket name.
+                </p>
+              )}
+
               <p className="text-[11px] text-slate-500 mt-1.5">
                 Supports GitHub-Flavored Markdown: <code>**bold**</code>,{' '}
                 <code>*italic*</code>, <code>## headings</code>, <code>- bullet lists</code>,{' '}
                 <code>&gt; quotes</code>, <code>[links](https://...)</code>, tables, and{' '}
-                <code>![alt](https://...)</code> images. Raw HTML is sanitized.
+                <code>![alt](https://...)</code> images. Raw HTML is sanitized. Use{' '}
+                <code>{'{{name}}'}</code> in the subject or body to personalise each email with
+                the recipient&apos;s ticket name.
               </p>
             </div>
 
@@ -769,7 +914,7 @@ export default function EventBulkEmailComposer({
                   <span className="font-mono text-slate-700">{preview.toAddress}</span>
                   <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold uppercase">
                     <ShieldCheck className="w-3 h-3" />
-                    <span>All Ticket Holders Hidden in BCC</span>
+                    <span>One Private Email Per Recipient</span>
                   </span>
                 </div>
               </div>
@@ -789,6 +934,15 @@ export default function EventBulkEmailComposer({
                   {preview.subject}
                 </span>
               </div>
+              {hasNamePlaceholder && (
+                <p
+                  data-testid="preview-name-sample-note"
+                  className="text-[11px] text-[#525e3e] font-semibold pt-1"
+                >
+                  Showing <code>{'{{name}}'}</code> as &ldquo;{sampleRecipientName}&rdquo; —
+                  each recipient sees their own ticket name.
+                </p>
+              )}
             </div>
 
             {/* Sandboxed Full Branded Email Preview */}
@@ -837,21 +991,21 @@ export default function EventBulkEmailComposer({
         )}
 
         {/* =========================================================
-           STEP 3: RECIPIENT SELECTION & BCC SEND
+           STEP 3: RECIPIENT SELECTION & INDIVIDUAL SEND
            ========================================================= */}
         {step === 'recipients' && (
           <div data-testid="bulk-email-recipients-step" className="space-y-5 pt-2">
-            {/* BCC Privacy Notice */}
+            {/* Individual Delivery Privacy Notice */}
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 flex items-start space-x-3">
               <ShieldCheck className="w-5 h-5 text-emerald-700 flex-shrink-0 mt-0.5" />
               <div className="text-xs text-emerald-950 space-y-0.5">
                 <p className="font-extrabold text-emerald-900">
-                  BCC Privacy Protection Enabled
+                  Individual Private Delivery
                 </p>
                 <p className="text-emerald-800">
-                  Every selected recipient is placed in <strong>BCC</strong> with the club
-                  event address in <strong>To</strong>, so no attendee&apos;s email address
-                  is ever disclosed to anyone else.
+                  Each selected ticket holder receives their <strong>own separate email</strong>{' '}
+                  addressed only to them, so no attendee&apos;s email address is ever disclosed
+                  to anyone else.
                 </p>
               </div>
             </div>
@@ -977,14 +1131,14 @@ export default function EventBulkEmailComposer({
                 {sendingEmail ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Sending BCC Email...</span>
+                    <span>Sending Individual Emails...</span>
                   </>
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
                     <span>
-                      Send Email via BCC ({selectedEmails.size}{' '}
-                      {selectedEmails.size === 1 ? 'Recipient' : 'Recipients'})
+                      Send {selectedEmails.size} Individual{' '}
+                      {selectedEmails.size === 1 ? 'Email' : 'Emails'}
                     </span>
                   </>
                 )}
@@ -1022,21 +1176,18 @@ export default function EventBulkEmailComposer({
             <div className="space-y-1">
               <h2 className="text-xl font-extrabold text-slate-900">
                 {lastSendResult.delivery.status === 'sent'
-                  ? 'Bulk Email Sent via BCC!'
-                  : 'Bulk Email Partially Delivered'}
+                  ? 'Individual Emails Sent!'
+                  : 'Emails Partially Delivered'}
               </h2>
               <p className="text-sm text-slate-700">
-                <strong>&ldquo;{lastSendResult.record.subject}&rdquo;</strong> was delivered
-                via BCC to{' '}
+                <strong>&ldquo;{lastSendResult.record.subject}&rdquo;</strong> was sent as an
+                individual email to{' '}
                 <strong>
                   {lastSendResult.delivery.sentCount}{' '}
                   {lastSendResult.delivery.sentCount === 1
                     ? 'ticket holder'
                     : 'ticket holders'}
                 </strong>
-                {lastSendResult.delivery.batchCount > 1
-                  ? ` across ${lastSendResult.delivery.batchCount} batches`
-                  : ''}
                 .
               </p>
               {lastSendResult.delivery.failureReason && (
@@ -1045,6 +1196,34 @@ export default function EventBulkEmailComposer({
                 </p>
               )}
             </div>
+
+            {lastSendResult.delivery.failedRecipients &&
+              lastSendResult.delivery.failedRecipients.length > 0 && (
+                <div
+                  data-testid="bulk-email-failed-recipients"
+                  className="text-left rounded-2xl border border-amber-300 bg-white p-4 space-y-2"
+                >
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
+                    Not delivered ({lastSendResult.delivery.failedRecipients.length})
+                  </p>
+                  <ul className="space-y-1.5">
+                    {lastSendResult.delivery.failedRecipients.map((failed) => (
+                      <li
+                        key={failed.email}
+                        className="text-xs text-slate-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5"
+                      >
+                        <span className="font-mono font-bold text-slate-900">
+                          {failed.email}
+                        </span>
+                        <span className="text-amber-800">{failed.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-[11px] text-slate-500">
+                    These addresses are shown here only and are not saved to the email history.
+                  </p>
+                </div>
+              )}
 
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
@@ -1129,8 +1308,9 @@ export default function EventBulkEmailComposer({
                         hour: '2-digit',
                         minute: '2-digit',
                       })}{' '}
-                      &bull; {item.recipientCount} BCC{' '}
-                      {item.recipientCount === 1 ? 'recipient' : 'recipients'}
+                      &bull; {item.recipientCount} individual{' '}
+                      {item.recipientCount === 1 ? 'email' : 'emails'} delivered
+                      {item.failedCount ? ` • ${item.failedCount} failed` : ''}
                     </div>
                   </div>
                   <span className="text-xs font-bold text-[#525e3e] group-open:underline">
@@ -1143,9 +1323,11 @@ export default function EventBulkEmailComposer({
                     From: {item.fromEmail}
                     {item.replyTo ? ` • Reply-To: ${item.replyTo}` : ''}
                   </div>
-                  <pre className="whitespace-pre-wrap font-mono text-xs bg-white border border-slate-200 rounded-xl p-3 text-slate-800">
-                    {item.markdownBody}
-                  </pre>
+                  <MarkdownPreview
+                    markdown={item.markdownBody}
+                    data-testid={`sent-email-history-preview-${item.id}`}
+                    className="p-3.5 text-sm"
+                  />
                 </div>
               </details>
             ))}
@@ -1169,7 +1351,8 @@ export default function EventBulkEmailComposer({
               id={confirmDialogTitleId}
               className="text-lg font-extrabold text-slate-900"
             >
-              Send Bulk Email via BCC?
+              Send {selectedEmails.size} Individual{' '}
+              {selectedEmails.size === 1 ? 'Email' : 'Emails'}?
             </h1>
           </div>
 
@@ -1190,7 +1373,7 @@ export default function EventBulkEmailComposer({
             </div>
             <div>
               <span className="font-bold text-slate-500 uppercase block text-[10px]">
-                Recipients (BCC)
+                Recipients (1 email each)
               </span>
               <span className="font-extrabold text-[#525e3e]">
                 {selectedEmails.size} confirmed ticket{' '}
@@ -1200,8 +1383,8 @@ export default function EventBulkEmailComposer({
           </div>
 
           <p className="text-xs text-slate-500">
-            All selected addresses will be blind-copied (BCC) so no attendee sees anyone
-            else&apos;s email address.
+            Each selected ticket holder receives their own separate email addressed only to
+            them, so no attendee sees anyone else&apos;s email address.
           </p>
 
           <form method="dialog" className="flex items-center justify-end gap-2.5 pt-2">

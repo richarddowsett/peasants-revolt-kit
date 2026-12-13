@@ -98,6 +98,7 @@ export interface EventBroadcastEmailRecord {
   fromEmail: string;
   replyTo?: string;
   recipientCount: number;
+  failedCount?: number;
   batchCount: number;
   status: EventBroadcastDeliveryStatus;
   messageIds: string[];
@@ -116,14 +117,38 @@ export interface EventBroadcastEmailPreview {
   html: string;
 }
 
+export interface EventBroadcastFailedRecipient {
+  email: string;
+  reason: string;
+}
+
 export interface SendEventBroadcastEmailResponse {
   record: EventBroadcastEmailRecord;
   delivery: {
     sentCount: number;
+    failedCount: number;
     batchCount: number;
     totalBatches: number;
     messageIds: string[];
     status: EventBroadcastDeliveryStatus;
     failureReason?: string;
+    failedRecipients?: EventBroadcastFailedRecipient[];
   };
+}
+
+export const RECIPIENT_NAME_PLACEHOLDER = '{{name}}';
+
+export function formatRecipientGreetingName(attendeeNames: string[]): string {
+  const cleaned = (attendeeNames || [])
+    .map((n) => (n || '').replace(/[\r\n]+/g, ' ').trim())
+    .filter(Boolean);
+  if (cleaned.length === 0) return 'Runner';
+  if (cleaned.length === 1) return cleaned[0];
+  if (cleaned.length === 2) return `${cleaned[0]} & ${cleaned[1]}`;
+  return `${cleaned.slice(0, -1).join(', ')} & ${cleaned[cleaned.length - 1]}`;
+}
+
+export function applyRecipientPersonalization(template: string, sampleName: string): string {
+  if (!template) return '';
+  return template.replace(/\{\{\s*name\s*\}\}/gi, () => sampleName);
 }
