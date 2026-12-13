@@ -31,6 +31,7 @@ export class FirestoreEventBroadcastEmailRepositoryAdapter
       fromEmail: record.fromEmail,
       replyTo: record.replyTo,
       recipientCount: record.recipientCount,
+      failedCount: record.failedCount,
       batchCount: record.batchCount,
       status: record.status,
       messageIds: record.messageIds,

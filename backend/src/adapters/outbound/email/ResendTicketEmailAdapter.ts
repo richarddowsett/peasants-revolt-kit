@@ -16,8 +16,10 @@ import {
   resolveEventFromEmail,
 } from '../../../domain/entities/ClubEvent';
 import {
-  chunkRecipientsForBcc,
-  MAX_BCC_RECIPIENTS_PER_BATCH,
+  applyRecipientPersonalization,
+  chunkRecipientsForBatch,
+  EventBroadcastFailedRecipient,
+  MAX_RESEND_BATCH_EMAILS,
 } from '../../../domain/entities/EventBroadcastEmail';
 import { buildEventBroadcastEmailHtml } from '../../../domain/utils/eventBroadcastEmailTemplate';
 
@@ -40,18 +42,42 @@ export interface ResendSendResponse {
   error?: { message?: string } | null;
 }
 
+export interface ResendBatchEmailPayload {
+  from: string;
+  to: string[];
+  replyTo?: string;
+  subject: string;
+  html: string;
+}
+
+export interface ResendBatchSendResponse {
+  data?: {
+    data?: Array<{ id?: string }>;
+    errors?: Array<{ index: number; message: string }>;
+  } | null;
+  error?: { message?: string } | null;
+}
+
+export interface ResendClientLike {
+  emails: {
+    send: (payload: ResendEmailPayload) => Promise<ResendSendResponse>;
+  };
+  batch?: {
+    send: (
+      payloads: ResendBatchEmailPayload[],
+      options?: { batchValidation?: 'strict' | 'permissive' }
+    ) => Promise<ResendBatchSendResponse>;
+  };
+}
+
 export class ResendTicketEmailAdapter implements EmailOutboundPort {
   private cachedApiKey: string | null = null;
   private secretManagerClient: SecretManagerServiceClient | null = null;
 
   constructor(
     secretManagerClient?: SecretManagerServiceClient,
-    private resendFactory: (apiKey: string) => {
-      emails: { send: (payload: ResendEmailPayload) => Promise<ResendSendResponse> };
-    } = (apiKey: string) =>
-      new Resend(apiKey) as unknown as {
-        emails: { send: (payload: ResendEmailPayload) => Promise<ResendSendResponse> };
-      },
+    private resendFactory: (apiKey: string) => ResendClientLike = (apiKey: string) =>
+      new Resend(apiKey) as unknown as ResendClientLike,
     private errorAlertPort?: ErrorAlertOutboundPort
   ) {
     if (secretManagerClient) {
@@ -350,125 +376,223 @@ export class ResendTicketEmailAdapter implements EmailOutboundPort {
   async sendEventBroadcastEmail(
     input: SendEventBroadcastEmailInput
   ): Promise<SendEventBroadcastEmailResult> {
-    const batches = chunkRecipientsForBcc(
-      input.bccRecipients,
-      MAX_BCC_RECIPIENTS_PER_BATCH
+    const batches = chunkRecipientsForBatch(
+      input.recipients,
+      MAX_RESEND_BATCH_EMAILS
     );
 
-    const customLogoUrl = (input.event.logoUrl || '').trim();
-    const logoBuffer = customLogoUrl ? null : this.loadClubLogoBuffer();
-    const html = buildEventBroadcastEmailHtml({
-      event: input.event,
-      subject: input.subject,
-      markdownBody: input.markdownBody,
-      includeEventDetails: input.includeEventDetails,
-      logoMode: 'email_delivery',
-      hasInlineLogo: Boolean(logoBuffer),
-    });
+    const hasDynamicName =
+      /\{\{\s*name\s*\}\}/i.test(input.subject) ||
+      /\{\{\s*name\s*\}\}/i.test(input.markdownBody);
+
+    const staticHtml = hasDynamicName
+      ? null
+      : buildEventBroadcastEmailHtml({
+          event: input.event,
+          subject: input.subject,
+          markdownBody: input.markdownBody,
+          includeEventDetails: input.includeEventDetails,
+          logoMode: 'email_delivery',
+          hasInlineLogo: false,
+        });
 
     const apiKey = await this.resolveResendApiKey();
     if (!apiKey) {
       console.log(
-        `[ResendTicketEmailAdapter Preview] No Resend API key configured in Secret Manager or env. Simulated sending broadcast email "${input.subject}" for event ${input.event.id} from '${input.fromAddress}' via BCC to ${input.bccRecipients.length} recipient(s) across ${batches.length} batch(es).`
+        `[ResendTicketEmailAdapter Preview] No Resend API key configured in Secret Manager or env. Simulated sending ${input.recipients.length} individual event email(s) "${input.subject}" for event ${input.event.id} from '${input.fromAddress}' across ${batches.length} batch(es).`
       );
       return {
-        sentCount: input.bccRecipients.length,
+        sentCount: input.recipients.length,
+        failedCount: 0,
         batchCount: batches.length,
         totalBatches: batches.length,
-        messageIds: batches.map(
-          (_b, idx) => `simulated_broadcast_${input.event.id}_${idx + 1}`
+        messageIds: input.recipients.map(
+          (_r, idx) => `simulated_individual_${input.event.id}_${idx + 1}`
         ),
         status: 'sent',
       };
     }
 
     const resend = this.resendFactory(apiKey);
-    const attachments: Array<{
-      filename: string;
-      content: Buffer;
-      contentId?: string;
-    }> = [];
-
-    if (logoBuffer) {
-      attachments.push({
-        filename: 'logo.png',
-        content: logoBuffer,
-        contentId: 'club-logo',
-      });
+    if (!resend.batch || typeof resend.batch.send !== 'function') {
+      throw new Error('Resend client does not support batch.send.');
     }
 
     const messageIds: string[] = [];
+    const failedRecipients: EventBroadcastFailedRecipient[] = [];
     let sentCount = 0;
+    let completedBatches = 0;
 
     for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
-      const bccBatch = batches[batchIndex];
+      const recipientBatch = batches[batchIndex];
+      const batchPayloads: ResendBatchEmailPayload[] = recipientBatch.map(
+        (recipient) => {
+          const personalizedSubject = hasDynamicName
+            ? applyRecipientPersonalization(input.subject, recipient.attendeeNames)
+            : input.subject;
+          const html =
+            staticHtml ||
+            buildEventBroadcastEmailHtml({
+              event: input.event,
+              subject: personalizedSubject,
+              markdownBody: applyRecipientPersonalization(
+                input.markdownBody,
+                recipient.attendeeNames
+              ),
+              includeEventDetails: input.includeEventDetails,
+              logoMode: 'email_delivery',
+              hasInlineLogo: false,
+            });
+
+          return {
+            from: input.fromAddress,
+            to: [recipient.email],
+            ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+            subject: personalizedSubject,
+            html,
+          };
+        }
+      );
+
       try {
-        const response = await resend.emails.send({
-          from: input.fromAddress,
-          to: [input.fromAddress],
-          bcc: bccBatch,
-          ...(input.replyTo ? { replyTo: input.replyTo } : {}),
-          subject: input.subject,
-          html,
-          ...(attachments.length > 0 ? { attachments } : {}),
+        const response = await resend.batch.send(batchPayloads, {
+          batchValidation: 'permissive',
         });
 
         if (response?.error) {
           throw new Error(
-            `Resend failed to send event broadcast email: ${
+            `Resend failed to send event email batch: ${
               response.error.message || JSON.stringify(response.error)
             }`
           );
         }
 
-        const messageId =
-          response?.data?.id || `resend_broadcast_${input.event.id}_${batchIndex + 1}`;
-        messageIds.push(messageId);
-        sentCount += bccBatch.length;
+        const batchErrors = Array.isArray(response?.data?.errors)
+          ? response!.data!.errors!
+          : [];
+        const failedIndices = new Set<number>();
+
+        for (const errItem of batchErrors) {
+          if (
+            typeof errItem.index === 'number' &&
+            errItem.index >= 0 &&
+            errItem.index < recipientBatch.length
+          ) {
+            failedIndices.add(errItem.index);
+            failedRecipients.push({
+              email: recipientBatch[errItem.index].email,
+              reason: errItem.message || 'Rejected by Resend',
+            });
+          }
+        }
+
+        const createdList = Array.isArray(response?.data?.data)
+          ? response!.data!.data!
+          : [];
+        for (const created of createdList) {
+          if (created?.id) {
+            messageIds.push(created.id);
+          }
+        }
+
+        const batchSuccessCount = Math.max(
+          0,
+          recipientBatch.length - failedIndices.size
+        );
+        sentCount += batchSuccessCount;
+        if (batchSuccessCount > 0) {
+          completedBatches += 1;
+        }
       } catch (err: unknown) {
-        if (this.errorAlertPort) {
-          await this.errorAlertPort.reportError({
-            category: 'EMAIL_DELIVERY_FAILURE',
-            operation: 'ResendTicketEmailAdapter.sendEventBroadcastEmail',
-            errorMessage:
-              (err as Error).message || 'Event broadcast email delivery failed',
-            stack: (err as Error).stack,
-            metadata: {
-              eventId: input.event.id,
-              eventTitle: input.event.title,
-              subject: input.subject,
-              totalRecipients: input.bccRecipients.length,
-              sentSoFar: sentCount,
-              failedBatchIndex: batchIndex + 1,
-              totalBatches: batches.length,
-            },
+        const batchErrMsg =
+          (err as Error).message || 'Event batch email delivery failed';
+        for (const recipient of recipientBatch) {
+          failedRecipients.push({
+            email: recipient.email,
+            reason: batchErrMsg,
           });
-          markErrorAsAlerted(err);
         }
 
-        if (sentCount > 0) {
-          return {
-            sentCount,
-            batchCount: messageIds.length,
-            totalBatches: batches.length,
-            messageIds,
-            status: 'partially_sent',
-            failureReason:
-              (err as Error).message || 'Remaining BCC batch failed to send.',
-          };
+        if (sentCount === 0 && batchIndex === batches.length - 1) {
+          if (this.errorAlertPort) {
+            await this.errorAlertPort.reportError({
+              category: 'EMAIL_DELIVERY_FAILURE',
+              operation: 'ResendTicketEmailAdapter.sendEventBroadcastEmail',
+              errorMessage: batchErrMsg,
+              stack: (err as Error).stack,
+              metadata: {
+                eventId: input.event.id,
+                eventTitle: input.event.title,
+                subject: input.subject,
+                totalRecipients: input.recipients.length,
+                sentCount: 0,
+                failedCount: failedRecipients.length,
+                failedBatchIndex: batchIndex + 1,
+                totalBatches: batches.length,
+              },
+            });
+            markErrorAsAlerted(err);
+          }
+          throw err;
         }
-
-        throw err;
       }
     }
 
+    if (failedRecipients.length > 0) {
+      const firstReason = failedRecipients[0].reason;
+      const failureSummary = `${failedRecipients.length} of ${input.recipients.length} individual email(s) failed: ${firstReason}`;
+
+      if (this.errorAlertPort) {
+        await this.errorAlertPort.reportError({
+          category: 'EMAIL_DELIVERY_FAILURE',
+          operation: 'ResendTicketEmailAdapter.sendEventBroadcastEmail',
+          errorMessage: failureSummary,
+          metadata: {
+            eventId: input.event.id,
+            eventTitle: input.event.title,
+            subject: input.subject,
+            totalRecipients: input.recipients.length,
+            sentCount,
+            failedCount: failedRecipients.length,
+            totalBatches: batches.length,
+          },
+        });
+      }
+
+      if (sentCount === 0) {
+        const allFailedError = new Error(
+          `Resend failed to send event emails: ${firstReason}`
+        );
+        if (this.errorAlertPort) {
+          markErrorAsAlerted(allFailedError);
+        }
+        throw allFailedError;
+      }
+
+      console.warn(
+        `[ResendTicketEmailAdapter] Partially sent individual event emails for event ${input.event.id}: ${sentCount} delivered, ${failedRecipients.length} failed.`
+      );
+
+      return {
+        sentCount,
+        failedCount: failedRecipients.length,
+        batchCount: completedBatches,
+        totalBatches: batches.length,
+        messageIds,
+        status: 'partially_sent',
+        failureReason: failureSummary,
+        failedRecipients,
+      };
+    }
+
     console.log(
-      `[ResendTicketEmailAdapter] Sent event broadcast email for event ${input.event.id} via BCC to ${sentCount} recipient(s) across ${messageIds.length} batch(es).`
+      `[ResendTicketEmailAdapter] Sent ${sentCount} individual event email(s) for event ${input.event.id} across ${completedBatches} batch(es).`
     );
 
     return {
       sentCount,
-      batchCount: messageIds.length,
+      failedCount: 0,
+      batchCount: completedBatches,
       totalBatches: batches.length,
       messageIds,
       status: 'sent',

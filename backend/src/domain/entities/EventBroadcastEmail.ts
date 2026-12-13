@@ -5,8 +5,7 @@ export const CONFIRMED_EVENT_TICKET_STATUSES: ReadonlyArray<EventTicketStatus> =
   'completed',
 ];
 
-export const MAX_RESEND_RECIPIENTS_PER_EMAIL = 50;
-export const MAX_BCC_RECIPIENTS_PER_BATCH = MAX_RESEND_RECIPIENTS_PER_EMAIL - 1; // 49 BCC + 1 To
+export const MAX_RESEND_BATCH_EMAILS = 100;
 
 export type EventBroadcastDeliveryStatus = 'sent' | 'partially_sent';
 
@@ -16,9 +15,15 @@ export interface EventEmailRecipient {
   ticketCount: number;
 }
 
+export interface EventBroadcastFailedRecipient {
+  email: string;
+  reason: string;
+}
+
 /**
  * Stored in Firestore `event_emails` collection.
- * Strictly omits attendee email addresses for UK GDPR PII minimization.
+ * Strictly omits attendee email addresses (including any failed recipient addresses)
+ * for UK GDPR PII minimization.
  */
 export interface EventBroadcastEmailRecord {
   id: string;
@@ -30,6 +35,7 @@ export interface EventBroadcastEmailRecord {
   fromEmail: string;
   replyTo?: string;
   recipientCount: number;
+  failedCount?: number;
   batchCount: number;
   status: EventBroadcastDeliveryStatus;
   messageIds: string[];
@@ -43,6 +49,43 @@ export function isConfirmedEventTicket(ticket: Pick<EventTicket, 'status'>): boo
 
 export function normalizeRecipientEmail(email: string): string {
   return (email || '').trim().toLowerCase();
+}
+
+/**
+ * Formats attendee names associated with a recipient email for `{{name}}` personalization:
+ * - 0 names -> "Runner"
+ * - 1 name  -> "Richard Dowsett"
+ * - 2 names -> "Alice Runner & Bob Guest"
+ * - 3+      -> "Alice, Bob & Charlie"
+ */
+export function formatRecipientGreetingName(attendeeNames: string[]): string {
+  const cleaned = (attendeeNames || [])
+    .map((n) => (n || '').replace(/[\r\n]+/g, ' ').trim())
+    .filter(Boolean);
+
+  if (cleaned.length === 0) {
+    return 'Runner';
+  }
+  if (cleaned.length === 1) {
+    return cleaned[0];
+  }
+  if (cleaned.length === 2) {
+    return `${cleaned[0]} & ${cleaned[1]}`;
+  }
+  return `${cleaned.slice(0, -1).join(', ')} & ${cleaned[cleaned.length - 1]}`;
+}
+
+/**
+ * Replaces `{{name}}` (case-insensitive, optional inner whitespace) with the
+ * recipient's formatted attendee name(s).
+ */
+export function applyRecipientPersonalization(
+  template: string,
+  attendeeNames: string[]
+): string {
+  if (!template) return '';
+  const resolvedName = formatRecipientGreetingName(attendeeNames);
+  return template.replace(/\{\{\s*name\s*\}\}/gi, () => resolvedName);
 }
 
 /**
@@ -104,16 +147,16 @@ export function extractConfirmedEventRecipients(
     .sort((a, b) => a.email.localeCompare(b.email));
 }
 
-export function chunkRecipientsForBcc(
-  emails: string[],
-  batchSize: number = MAX_BCC_RECIPIENTS_PER_BATCH
-): string[][] {
+export function chunkRecipientsForBatch<T>(
+  items: T[],
+  batchSize: number = MAX_RESEND_BATCH_EMAILS
+): T[][] {
   if (!Number.isInteger(batchSize) || batchSize < 1) {
-    throw new Error('BCC batch size must be at least 1.');
+    throw new Error('Batch size must be at least 1.');
   }
-  const chunks: string[][] = [];
-  for (let i = 0; i < emails.length; i += batchSize) {
-    chunks.push(emails.slice(i, i + batchSize));
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    chunks.push(items.slice(i, i + batchSize));
   }
   return chunks;
 }

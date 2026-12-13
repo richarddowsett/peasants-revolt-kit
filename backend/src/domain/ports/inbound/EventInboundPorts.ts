@@ -97,6 +97,7 @@ export interface PreviewEventBroadcastEmailInput {
   markdownBody: string;
   includeEventDetails?: boolean;
   replyTo?: string;
+  sampleRecipientName?: string;
 }
 
 export interface PreviewEventBroadcastEmailOutput {

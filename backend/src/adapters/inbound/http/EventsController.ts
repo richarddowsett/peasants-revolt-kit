@@ -379,6 +379,7 @@ export class EventsController {
         markdownBody: req.body?.markdownBody,
         includeEventDetails: req.body?.includeEventDetails,
         replyTo: req.body?.replyTo,
+        sampleRecipientName: req.body?.sampleRecipientName,
       });
       res.json(preview);
     } catch (err: unknown) {

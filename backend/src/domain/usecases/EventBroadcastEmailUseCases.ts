@@ -14,6 +14,7 @@ import { EventBroadcastEmailRepositoryOutboundPort } from '../ports/outbound/Eve
 import { EmailOutboundPort } from '../ports/outbound/EmailOutboundPort';
 import { resolveEventFromEmail } from '../entities/ClubEvent';
 import {
+  applyRecipientPersonalization,
   EventBroadcastEmailRecord,
   EventEmailRecipient,
   extractConfirmedEventRecipients,
@@ -134,11 +135,20 @@ export class PreviewEventBroadcastEmailUseCase
     }
 
     const draft = validateBroadcastDraft(input);
+    const sampleNames = [
+      (input.sampleRecipientName || '').trim() || 'Jane Runner',
+    ];
+    const previewSubject = applyRecipientPersonalization(draft.subject, sampleNames);
+    const previewMarkdown = applyRecipientPersonalization(
+      draft.markdownBody,
+      sampleNames
+    );
+
     const fromAddress = resolveEventFromEmail(event);
     const html = buildEventBroadcastEmailHtml({
       event,
-      subject: draft.subject,
-      markdownBody: draft.markdownBody,
+      subject: previewSubject,
+      markdownBody: previewMarkdown,
       includeEventDetails: draft.includeEventDetails,
       logoMode: 'browser_preview',
     });
@@ -147,9 +157,9 @@ export class PreviewEventBroadcastEmailUseCase
       eventId: event.id,
       eventTitle: event.title,
       fromAddress,
-      toAddress: fromAddress,
+      toAddress: 'Each selected ticket holder (sent individually)',
       replyTo: draft.replyTo,
-      subject: draft.subject,
+      subject: previewSubject,
       includeEventDetails: draft.includeEventDetails,
       html,
     };
@@ -192,13 +202,19 @@ export class SendEventBroadcastEmailUseCase
       throw new Error('There are no confirmed ticket holders for this event.');
     }
 
-    const confirmedEmailSet = new Set(confirmedRecipients.map((r) => r.email));
+    const confirmedByEmail = new Map(
+      confirmedRecipients.map((r) => [r.email, r])
+    );
+
+    const selectedRecipients: EventEmailRecipient[] = [];
     for (const selectedEmail of uniqueSelectedEmails) {
-      if (!confirmedEmailSet.has(selectedEmail)) {
+      const confirmed = confirmedByEmail.get(selectedEmail);
+      if (!confirmed) {
         throw new Error(
           'One or more selected recipients do not hold a confirmed ticket for this event.'
         );
       }
+      selectedRecipients.push(confirmed);
     }
 
     const fromAddress = resolveEventFromEmail(event);
@@ -209,7 +225,7 @@ export class SendEventBroadcastEmailUseCase
       subject: draft.subject,
       markdownBody: draft.markdownBody,
       includeEventDetails: draft.includeEventDetails,
-      bccRecipients: uniqueSelectedEmails,
+      recipients: selectedRecipients,
     });
 
     const sentAtIso = now.toISOString();
@@ -223,6 +239,7 @@ export class SendEventBroadcastEmailUseCase
       fromEmail: fromAddress,
       ...(draft.replyTo ? { replyTo: draft.replyTo } : {}),
       recipientCount: delivery.sentCount,
+      ...(delivery.failedCount > 0 ? { failedCount: delivery.failedCount } : {}),
       batchCount: delivery.batchCount,
       status: delivery.status,
       messageIds: delivery.messageIds,
