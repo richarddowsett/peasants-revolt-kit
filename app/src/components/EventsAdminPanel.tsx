@@ -818,9 +818,17 @@ export default function EventsAdminPanel() {
                       )}
                     </div>
                     <div
-                      className="flex items-center space-x-2"
+                      className="flex flex-wrap items-center gap-1.5"
                       onClick={(e) => e.stopPropagation()}
                     >
+                      <Link
+                        href={`/admin/events/email?eventId=${encodeURIComponent(evt.id)}`}
+                        data-testid={`admin-event-email-link-${evt.id}`}
+                        className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-[#f2f5ec] border border-[#d5dec2] hover:bg-[#e5ecd8] text-[#525e3e] font-bold"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Email</span>
+                      </Link>
                       <Link
                         href={`/admin/scanner?eventId=${encodeURIComponent(evt.id)}`}
                         className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-800 font-bold"
@@ -892,7 +900,7 @@ export default function EventsAdminPanel() {
 
           {/* EVENT ATTENDEE TICKETS LIST */}
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-6 mb-6 border-b border-slate-200">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 mb-6 border-b border-slate-200">
               <div>
                 <h2 className="text-xl font-extrabold text-slate-900">
                   Attendees &amp; Ticket Orders — {selectedEventWithStats.event.title} (
@@ -903,6 +911,17 @@ export default function EventsAdminPanel() {
                   customer their branded QR code ticket.
                 </p>
               </div>
+
+              <Link
+                href={`/admin/events/email?eventId=${encodeURIComponent(
+                  selectedEventWithStats.event.id
+                )}`}
+                data-testid="open-bulk-email-link"
+                className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-[#525e3e] hover:bg-[#414b31] text-white font-extrabold text-xs shadow-sm transition-all self-start sm:self-auto whitespace-nowrap"
+              >
+                <Mail className="w-4 h-4" />
+                <span>Email Ticket Holders</span>
+              </Link>
             </div>
 
             {ticketActionError && (

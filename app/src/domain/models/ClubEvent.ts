@@ -79,3 +79,51 @@ export function isEventTicketOrderType(orderType?: string): boolean {
     (typeof orderType === 'string' && /^christmas_\d{4}_ticket$/.test(orderType))
   );
 }
+
+export type EventBroadcastDeliveryStatus = 'sent' | 'partially_sent';
+
+export interface EventEmailRecipient {
+  email: string;
+  attendeeNames: string[];
+  ticketCount: number;
+}
+
+export interface EventBroadcastEmailRecord {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  subject: string;
+  markdownBody: string;
+  includeEventDetails: boolean;
+  fromEmail: string;
+  replyTo?: string;
+  recipientCount: number;
+  batchCount: number;
+  status: EventBroadcastDeliveryStatus;
+  messageIds: string[];
+  failureReason?: string;
+  sentAt: string;
+}
+
+export interface EventBroadcastEmailPreview {
+  eventId: string;
+  eventTitle: string;
+  fromAddress: string;
+  toAddress: string;
+  replyTo?: string;
+  subject: string;
+  includeEventDetails: boolean;
+  html: string;
+}
+
+export interface SendEventBroadcastEmailResponse {
+  record: EventBroadcastEmailRecord;
+  delivery: {
+    sentCount: number;
+    batchCount: number;
+    totalBatches: number;
+    messageIds: string[];
+    status: EventBroadcastDeliveryStatus;
+    failureReason?: string;
+  };
+}

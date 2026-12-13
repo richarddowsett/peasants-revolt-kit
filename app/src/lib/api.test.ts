@@ -25,6 +25,10 @@ import {
   updateEventTicketStatus,
   resendEventTicketEmail,
   verifyEventTicketQr,
+  fetchEventBroadcastEmails,
+  fetchEventBroadcastRecipients,
+  previewEventBroadcastEmail,
+  sendEventBroadcastEmail,
   ApiError,
   getAdminToken,
   setAdminToken,
@@ -397,6 +401,68 @@ describe('Frontend API Client (lib/api)', () => {
         method: 'POST',
         body: JSON.stringify({ ticketUuid: 'uuid-123', eventId: 'evt-1' }),
       }));
+
+      setAdminToken('admin.jwt');
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => [{ id: 'evmail_1' }] });
+      await fetchEventBroadcastEmails('evt-1');
+      expect(global.fetch).toHaveBeenCalledWith('/api/events/evt-1/emails', {
+        cache: 'no-store',
+        headers: { Authorization: 'Bearer admin.jwt' },
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => [{ email: 'a@test.com', attendeeNames: ['A'], ticketCount: 1 }],
+      });
+      await fetchEventBroadcastRecipients('evt-1');
+      expect(global.fetch).toHaveBeenCalledWith('/api/events/evt-1/emails/recipients', {
+        cache: 'no-store',
+        headers: { Authorization: 'Bearer admin.jwt' },
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ html: '<html>preview</html>' }),
+      });
+      await previewEventBroadcastEmail('evt-1', {
+        subject: 'Hello',
+        markdownBody: '**Hi**',
+        includeEventDetails: true,
+      });
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/events/evt-1/emails/preview',
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer admin.jwt',
+          },
+        })
+      );
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          record: { id: 'evmail_1', recipientCount: 1 },
+          delivery: { sentCount: 1, status: 'sent' },
+        }),
+      });
+      await sendEventBroadcastEmail('evt-1', {
+        subject: 'Hello',
+        markdownBody: '**Hi**',
+        recipientEmails: ['a@test.com'],
+      });
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/events/evt-1/emails/send',
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer admin.jwt',
+          },
+        })
+      );
+      clearAdminToken();
     });
 
     it('fetchOrders calls /api/orders or /api/orders?email=', async () => {

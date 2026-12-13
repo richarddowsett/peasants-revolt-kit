@@ -336,3 +336,60 @@ export async function verifyEventTicketQr(ticketUuid: string, eventId?: string) 
   });
   return handleResponse(res, 'Failed to verify ticket QR code', { notifyOn401: true });
 }
+
+export async function fetchEventBroadcastEmails(eventId: string) {
+  const res = await fetch(
+    `${API_BASE}/events/${encodeURIComponent(eventId)}/emails`,
+    withAdminGetOptions({ cache: 'no-store' })
+  );
+  return handleResponse(res, 'Failed to fetch sent event emails', { notifyOn401: true });
+}
+
+export async function fetchEventBroadcastRecipients(eventId: string) {
+  const res = await fetch(
+    `${API_BASE}/events/${encodeURIComponent(eventId)}/emails/recipients`,
+    withAdminGetOptions({ cache: 'no-store' })
+  );
+  return handleResponse(res, 'Failed to fetch confirmed event recipients', { notifyOn401: true });
+}
+
+export async function previewEventBroadcastEmail(
+  eventId: string,
+  payload: {
+    subject: string;
+    markdownBody: string;
+    includeEventDetails?: boolean;
+    replyTo?: string;
+  }
+) {
+  const res = await fetch(
+    `${API_BASE}/events/${encodeURIComponent(eventId)}/emails/preview`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+      body: JSON.stringify(payload),
+    }
+  );
+  return handleResponse(res, 'Failed to generate email preview', { notifyOn401: true });
+}
+
+export async function sendEventBroadcastEmail(
+  eventId: string,
+  payload: {
+    subject: string;
+    markdownBody: string;
+    includeEventDetails?: boolean;
+    replyTo?: string;
+    recipientEmails: string[];
+  }
+) {
+  const res = await fetch(
+    `${API_BASE}/events/${encodeURIComponent(eventId)}/emails/send`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+      body: JSON.stringify(payload),
+    }
+  );
+  return handleResponse(res, 'Failed to send event bulk email', { notifyOn401: true });
+}

@@ -81,6 +81,15 @@ describe('EventsAdminPanel & DoorQrScanner', () => {
     const scannerLink = screen.getByTestId('open-door-scanner-link');
     expect(scannerLink).toHaveAttribute('href', '/admin/scanner?eventId=evt_1');
 
+    const cardEmailLink = screen.getByTestId('admin-event-email-link-evt_1');
+    expect(cardEmailLink).toHaveAttribute('href', '/admin/events/email?eventId=evt_1');
+
+    const attendeesEmailLink = screen.getByTestId('open-bulk-email-link');
+    expect(attendeesEmailLink).toHaveAttribute(
+      'href',
+      '/admin/events/email?eventId=evt_1'
+    );
+
     fireEvent.click(screen.getByRole('button', { name: /Add New Event/i }));
     expect(screen.getByTestId('event-admin-form')).toBeInTheDocument();
 
