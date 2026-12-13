@@ -3,14 +3,19 @@ import {
   CreateEventInboundPort,
   DeleteEventInboundPort,
   GetEventByIdInboundPort,
+  ListEventBroadcastEmailsInboundPort,
+  ListEventBroadcastRecipientsInboundPort,
   ListEventsInboundPort,
+  PreviewEventBroadcastEmailInboundPort,
   PurchaseEventTicketInboundPort,
+  SendEventBroadcastEmailInboundPort,
   UpdateEventInboundPort,
   UpdateEventTicketStatusInboundPort,
   VerifyAndCheckInEventTicketInboundPort,
 } from '../../../domain/ports/inbound/EventInboundPorts';
 import { EventTicketRepositoryOutboundPort } from '../../../domain/ports/outbound/EventTicketRepositoryOutboundPort';
 import { ErrorAlertOutboundPort } from '../../../domain/ports/outbound/ErrorAlertOutboundPort';
+import { isEventBroadcastBusinessValidationError } from '../../../domain/usecases/EventBroadcastEmailUseCases';
 import {
   isErrorAlreadyAlerted,
   isTicketPurchaseBusinessValidationError,
@@ -27,7 +32,11 @@ export class EventsController {
     private updateEventTicketStatusUseCase: UpdateEventTicketStatusInboundPort,
     private verifyAndCheckInEventTicketUseCase: VerifyAndCheckInEventTicketInboundPort,
     private ticketRepo: EventTicketRepositoryOutboundPort,
-    private errorAlertPort?: ErrorAlertOutboundPort
+    private errorAlertPort?: ErrorAlertOutboundPort,
+    private listEventBroadcastRecipientsUseCase?: ListEventBroadcastRecipientsInboundPort,
+    private listEventBroadcastEmailsUseCase?: ListEventBroadcastEmailsInboundPort,
+    private previewEventBroadcastEmailUseCase?: PreviewEventBroadcastEmailInboundPort,
+    private sendEventBroadcastEmailUseCase?: SendEventBroadcastEmailInboundPort
   ) {}
 
   async listEvents(req: Request, res: Response): Promise<void> {
@@ -298,6 +307,149 @@ export class EventsController {
         });
       }
       res.status(400).json({ error: message });
+    }
+  }
+
+  async listEventBroadcastRecipients(req: Request, res: Response): Promise<void> {
+    try {
+      if (!this.listEventBroadcastRecipientsUseCase) {
+        throw new Error('Broadcast recipients service is not configured.');
+      }
+      const recipients = await this.listEventBroadcastRecipientsUseCase.execute(
+        req.params.id
+      );
+      res.json(recipients);
+    } catch (err: unknown) {
+      const message = (err as Error).message;
+      if (message === 'Event not found.') {
+        res.status(404).json({ error: message });
+        return;
+      }
+      console.error('[Events API ERROR] listEventBroadcastRecipients failed:', message);
+      if (this.errorAlertPort && !isErrorAlreadyAlerted(err)) {
+        await this.errorAlertPort.reportError({
+          category: 'ADMIN_ACTION_FAILURE',
+          operation: 'GET /api/events/:id/emails/recipients',
+          errorMessage: message,
+          stack: (err as Error).stack,
+          httpStatus: 500,
+          metadata: { eventId: req.params?.id },
+        });
+      }
+      res.status(500).json({ error: message });
+    }
+  }
+
+  async listEventBroadcastEmails(req: Request, res: Response): Promise<void> {
+    try {
+      if (!this.listEventBroadcastEmailsUseCase) {
+        throw new Error('Broadcast email history service is not configured.');
+      }
+      const records = await this.listEventBroadcastEmailsUseCase.execute(req.params.id);
+      res.json(records);
+    } catch (err: unknown) {
+      const message = (err as Error).message;
+      if (message === 'Event not found.') {
+        res.status(404).json({ error: message });
+        return;
+      }
+      console.error('[Events API ERROR] listEventBroadcastEmails failed:', message);
+      if (this.errorAlertPort && !isErrorAlreadyAlerted(err)) {
+        await this.errorAlertPort.reportError({
+          category: 'ADMIN_ACTION_FAILURE',
+          operation: 'GET /api/events/:id/emails',
+          errorMessage: message,
+          stack: (err as Error).stack,
+          httpStatus: 500,
+          metadata: { eventId: req.params?.id },
+        });
+      }
+      res.status(500).json({ error: message });
+    }
+  }
+
+  async previewEventBroadcastEmail(req: Request, res: Response): Promise<void> {
+    try {
+      if (!this.previewEventBroadcastEmailUseCase) {
+        throw new Error('Broadcast email preview service is not configured.');
+      }
+      const preview = await this.previewEventBroadcastEmailUseCase.execute({
+        eventId: req.params.id,
+        subject: req.body?.subject,
+        markdownBody: req.body?.markdownBody,
+        includeEventDetails: req.body?.includeEventDetails,
+        replyTo: req.body?.replyTo,
+      });
+      res.json(preview);
+    } catch (err: unknown) {
+      const message = (err as Error).message;
+      if (message === 'Event not found.') {
+        res.status(404).json({ error: message });
+        return;
+      }
+      if (isEventBroadcastBusinessValidationError(message)) {
+        res.status(400).json({ error: message });
+        return;
+      }
+      console.error('[Events API ERROR] previewEventBroadcastEmail failed:', message);
+      if (this.errorAlertPort && !isErrorAlreadyAlerted(err)) {
+        await this.errorAlertPort.reportError({
+          category: 'ADMIN_ACTION_FAILURE',
+          operation: 'POST /api/events/:id/emails/preview',
+          errorMessage: message,
+          stack: (err as Error).stack,
+          httpStatus: 500,
+          metadata: { eventId: req.params?.id },
+        });
+      }
+      res.status(500).json({ error: message });
+    }
+  }
+
+  async sendEventBroadcastEmail(req: Request, res: Response): Promise<void> {
+    try {
+      if (!this.sendEventBroadcastEmailUseCase) {
+        throw new Error('Broadcast email delivery service is not configured.');
+      }
+      const result = await this.sendEventBroadcastEmailUseCase.execute({
+        eventId: req.params.id,
+        subject: req.body?.subject,
+        markdownBody: req.body?.markdownBody,
+        includeEventDetails: req.body?.includeEventDetails,
+        replyTo: req.body?.replyTo,
+        recipientEmails: req.body?.recipientEmails,
+      });
+      res.status(201).json(result);
+    } catch (err: unknown) {
+      const message = (err as Error).message;
+      if (message === 'Event not found.') {
+        res.status(404).json({ error: message });
+        return;
+      }
+      if (isEventBroadcastBusinessValidationError(message)) {
+        res.status(400).json({ error: message });
+        return;
+      }
+      console.error('[Events API ERROR] sendEventBroadcastEmail failed:', message);
+      const isEmailError =
+        message.toLowerCase().includes('resend') ||
+        message.toLowerCase().includes('broadcast email');
+      if (this.errorAlertPort && !isErrorAlreadyAlerted(err)) {
+        await this.errorAlertPort.reportError({
+          category: isEmailError ? 'EMAIL_DELIVERY_FAILURE' : 'ADMIN_ACTION_FAILURE',
+          operation: 'POST /api/events/:id/emails/send',
+          errorMessage: message,
+          stack: (err as Error).stack,
+          httpStatus: 500,
+          metadata: {
+            eventId: req.params?.id,
+            requestedRecipientCount: Array.isArray(req.body?.recipientEmails)
+              ? req.body.recipientEmails.length
+              : 0,
+          },
+        });
+      }
+      res.status(500).json({ error: message });
     }
   }
 }

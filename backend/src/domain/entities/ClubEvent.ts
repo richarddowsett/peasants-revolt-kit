@@ -94,6 +94,14 @@ export function getDefaultEventsFromEmail(): string {
   return DEFAULT_EVENTS_FROM_EMAIL;
 }
 
+export function resolveEventFromEmail(event: Pick<ClubEvent, 'fromEmail'>): string {
+  const defaultFrom = getDefaultEventsFromEmail();
+  const configuredFrom = event.fromEmail?.trim();
+  return isQaEnvironment() && (!configuredFrom || configuredFrom === DEFAULT_EVENTS_FROM_EMAIL)
+    ? defaultFrom
+    : configuredFrom || defaultFrom;
+}
+
 export function mapEventTicketToOrder(ticket: EventTicket): Order {
   return {
     id: ticket.id,

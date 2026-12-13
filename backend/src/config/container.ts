@@ -7,6 +7,7 @@ import { FirebaseAdminStorageAdapter } from '../adapters/outbound/storage/Fireba
 import { FirestoreAdminFeatureFlagRepositoryAdapter } from '../adapters/outbound/db/FirestoreAdminFeatureFlagRepositoryAdapter';
 import { FirestoreEventRepositoryAdapter } from '../adapters/outbound/db/FirestoreEventRepositoryAdapter';
 import { FirestoreEventTicketRepositoryAdapter } from '../adapters/outbound/db/FirestoreEventTicketRepositoryAdapter';
+import { FirestoreEventBroadcastEmailRepositoryAdapter } from '../adapters/outbound/db/FirestoreEventBroadcastEmailRepositoryAdapter';
 import { ResendTicketEmailAdapter } from '../adapters/outbound/email/ResendTicketEmailAdapter';
 import { ErrorObservabilityAdapter } from '../adapters/outbound/observability/ErrorObservabilityAdapter';
 import { createGlobalErrorMiddleware } from '../adapters/inbound/http/errorMiddleware';
@@ -31,6 +32,12 @@ import {
   UpdateEventUseCase,
   VerifyAndCheckInEventTicketUseCase,
 } from '../domain/usecases/EventsUseCases';
+import {
+  ListEventBroadcastEmailsUseCase,
+  ListEventBroadcastRecipientsUseCase,
+  PreviewEventBroadcastEmailUseCase,
+  SendEventBroadcastEmailUseCase,
+} from '../domain/usecases/EventBroadcastEmailUseCases';
 
 // Driving (Inbound) HTTP Controllers
 import { ProductsController } from '../adapters/inbound/http/ProductsController';
@@ -49,6 +56,7 @@ const storageAdapter = new FirebaseAdminStorageAdapter();
 const featureFlagRepoAdapter = new FirestoreAdminFeatureFlagRepositoryAdapter();
 const eventRepoAdapter = new FirestoreEventRepositoryAdapter();
 const eventTicketRepoAdapter = new FirestoreEventTicketRepositoryAdapter();
+const eventBroadcastEmailRepoAdapter = new FirestoreEventBroadcastEmailRepositoryAdapter();
 export const errorObservabilityAdapter = new ErrorObservabilityAdapter();
 const ticketEmailAdapter = new ResendTicketEmailAdapter(
   undefined,
@@ -86,6 +94,23 @@ const updateEventTicketStatusUseCase = new UpdateEventTicketStatusUseCase(
 );
 const verifyAndCheckInEventTicketUseCase = new VerifyAndCheckInEventTicketUseCase(
   eventTicketRepoAdapter
+);
+const listEventBroadcastRecipientsUseCase = new ListEventBroadcastRecipientsUseCase(
+  eventRepoAdapter,
+  eventTicketRepoAdapter
+);
+const listEventBroadcastEmailsUseCase = new ListEventBroadcastEmailsUseCase(
+  eventRepoAdapter,
+  eventBroadcastEmailRepoAdapter
+);
+const previewEventBroadcastEmailUseCase = new PreviewEventBroadcastEmailUseCase(
+  eventRepoAdapter
+);
+const sendEventBroadcastEmailUseCase = new SendEventBroadcastEmailUseCase(
+  eventRepoAdapter,
+  eventTicketRepoAdapter,
+  eventBroadcastEmailRepoAdapter,
+  ticketEmailAdapter
 );
 
 const updateOrderStatusUseCase = new UpdateOrderStatusUseCase(
@@ -131,6 +156,10 @@ export const eventsController = new EventsController(
   updateEventTicketStatusUseCase,
   verifyAndCheckInEventTicketUseCase,
   eventTicketRepoAdapter,
-  errorObservabilityAdapter
+  errorObservabilityAdapter,
+  listEventBroadcastRecipientsUseCase,
+  listEventBroadcastEmailsUseCase,
+  previewEventBroadcastEmailUseCase,
+  sendEventBroadcastEmailUseCase
 );
 export const globalErrorMiddleware = createGlobalErrorMiddleware(errorObservabilityAdapter);

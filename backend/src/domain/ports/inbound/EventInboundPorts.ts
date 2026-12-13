@@ -5,6 +5,11 @@ import {
   EventTicketStatus,
   EventTicketVerificationResult,
 } from '../../entities/ClubEvent';
+import {
+  EventBroadcastEmailRecord,
+  EventEmailRecipient,
+} from '../../entities/EventBroadcastEmail';
+import { SendEventBroadcastEmailResult } from '../outbound/EmailOutboundPort';
 
 export interface ListEventsInboundPort {
   execute(options?: { includePast?: boolean; now?: Date }): Promise<ClubEventWithStats[]>;
@@ -76,4 +81,56 @@ export interface UpdateEventTicketStatusInboundPort {
 
 export interface VerifyAndCheckInEventTicketInboundPort {
   execute(ticketUuid: string, eventId?: string): Promise<EventTicketVerificationResult>;
+}
+
+export interface ListEventBroadcastRecipientsInboundPort {
+  execute(eventId: string): Promise<EventEmailRecipient[]>;
+}
+
+export interface ListEventBroadcastEmailsInboundPort {
+  execute(eventId: string): Promise<EventBroadcastEmailRecord[]>;
+}
+
+export interface PreviewEventBroadcastEmailInput {
+  eventId: string;
+  subject: string;
+  markdownBody: string;
+  includeEventDetails?: boolean;
+  replyTo?: string;
+}
+
+export interface PreviewEventBroadcastEmailOutput {
+  eventId: string;
+  eventTitle: string;
+  fromAddress: string;
+  toAddress: string;
+  replyTo?: string;
+  subject: string;
+  includeEventDetails: boolean;
+  html: string;
+}
+
+export interface PreviewEventBroadcastEmailInboundPort {
+  execute(input: PreviewEventBroadcastEmailInput): Promise<PreviewEventBroadcastEmailOutput>;
+}
+
+export interface SendEventBroadcastEmailUseCaseInput {
+  eventId: string;
+  subject: string;
+  markdownBody: string;
+  includeEventDetails?: boolean;
+  replyTo?: string;
+  recipientEmails: string[];
+}
+
+export interface SendEventBroadcastEmailUseCaseOutput {
+  record: EventBroadcastEmailRecord;
+  delivery: SendEventBroadcastEmailResult;
+}
+
+export interface SendEventBroadcastEmailInboundPort {
+  execute(
+    input: SendEventBroadcastEmailUseCaseInput,
+    now?: Date
+  ): Promise<SendEventBroadcastEmailUseCaseOutput>;
 }

@@ -248,4 +248,138 @@ describe('EventsController', () => {
       })
     );
   });
+
+  it('handles broadcast email recipients, history, preview, and send endpoints including 400/404/500 error handling', async () => {
+    const mockAlertPort = {
+      reportError: vi.fn().mockResolvedValue({ logged: true, emailSent: true }),
+    };
+    const mockListBroadcastRecipients = { execute: vi.fn() };
+    const mockListBroadcastEmails = { execute: vi.fn() };
+    const mockPreviewBroadcast = { execute: vi.fn() };
+    const mockSendBroadcast = { execute: vi.fn() };
+
+    const broadcastController = new EventsController(
+      mockListEventsUseCase as unknown as ConstructorParameters<typeof EventsController>[0],
+      mockGetEventByIdUseCase as unknown as ConstructorParameters<typeof EventsController>[1],
+      mockCreateEventUseCase as unknown as ConstructorParameters<typeof EventsController>[2],
+      mockUpdateEventUseCase as unknown as ConstructorParameters<typeof EventsController>[3],
+      mockDeleteEventUseCase as unknown as ConstructorParameters<typeof EventsController>[4],
+      mockPurchaseTicketUseCase as unknown as ConstructorParameters<typeof EventsController>[5],
+      mockUpdateTicketStatusUseCase as unknown as ConstructorParameters<typeof EventsController>[6],
+      mockVerifyQrUseCase as unknown as ConstructorParameters<typeof EventsController>[7],
+      mockTicketRepo as unknown as ConstructorParameters<typeof EventsController>[8],
+      mockAlertPort,
+      mockListBroadcastRecipients as unknown as ConstructorParameters<typeof EventsController>[10],
+      mockListBroadcastEmails as unknown as ConstructorParameters<typeof EventsController>[11],
+      mockPreviewBroadcast as unknown as ConstructorParameters<typeof EventsController>[12],
+      mockSendBroadcast as unknown as ConstructorParameters<typeof EventsController>[13]
+    );
+
+    // 1. listEventBroadcastRecipients
+    mockListBroadcastRecipients.execute.mockResolvedValueOnce([
+      { email: 'alice@example.com', attendeeNames: ['Alice'], ticketCount: 1 },
+    ]);
+    await broadcastController.listEventBroadcastRecipients(
+      { params: { id: 'evt_1' } } as unknown as Request,
+      mockRes as Response
+    );
+    expect(mockRes.json).toHaveBeenCalledWith([
+      { email: 'alice@example.com', attendeeNames: ['Alice'], ticketCount: 1 },
+    ]);
+
+    mockListBroadcastRecipients.execute.mockRejectedValueOnce(
+      new Error('Event not found.')
+    );
+    await broadcastController.listEventBroadcastRecipients(
+      { params: { id: 'missing' } } as unknown as Request,
+      mockRes as Response
+    );
+    expect(mockRes.status).toHaveBeenCalledWith(404);
+
+    // 2. listEventBroadcastEmails
+    mockListBroadcastEmails.execute.mockResolvedValueOnce([{ id: 'evmail_1' }]);
+    await broadcastController.listEventBroadcastEmails(
+      { params: { id: 'evt_1' } } as unknown as Request,
+      mockRes as Response
+    );
+    expect(mockRes.json).toHaveBeenCalledWith([{ id: 'evmail_1' }]);
+
+    // 3. previewEventBroadcastEmail happy path & 400 validation without alert
+    mockPreviewBroadcast.execute.mockResolvedValueOnce({
+      eventId: 'evt_1',
+      subject: 'Hello',
+      html: '<html>preview</html>',
+    });
+    await broadcastController.previewEventBroadcastEmail(
+      {
+        params: { id: 'evt_1' },
+        body: { subject: 'Hello', markdownBody: '**Hi**' },
+      } as unknown as Request,
+      mockRes as Response
+    );
+    expect(mockRes.json).toHaveBeenCalledWith(
+      expect.objectContaining({ html: '<html>preview</html>' })
+    );
+
+    mockPreviewBroadcast.execute.mockRejectedValueOnce(
+      new Error('Please enter an email subject.')
+    );
+    await broadcastController.previewEventBroadcastEmail(
+      { params: { id: 'evt_1' }, body: {} } as unknown as Request,
+      mockRes as Response
+    );
+    expect(mockRes.status).toHaveBeenCalledWith(400);
+    expect(mockAlertPort.reportError).not.toHaveBeenCalled();
+
+    // 4. sendEventBroadcastEmail happy path (201), validation error (400), and Resend error (500 + alert)
+    mockSendBroadcast.execute.mockResolvedValueOnce({
+      record: { id: 'evmail_1', recipientCount: 2 },
+      delivery: { sentCount: 2, status: 'sent' },
+    });
+    await broadcastController.sendEventBroadcastEmail(
+      {
+        params: { id: 'evt_1' },
+        body: {
+          subject: 'Hello',
+          markdownBody: '**Hi**',
+          recipientEmails: ['a@example.com', 'b@example.com'],
+        },
+      } as unknown as Request,
+      mockRes as Response
+    );
+    expect(mockRes.status).toHaveBeenCalledWith(201);
+
+    mockSendBroadcast.execute.mockRejectedValueOnce(
+      new Error(
+        'One or more selected recipients do not hold a confirmed ticket for this event.'
+      )
+    );
+    await broadcastController.sendEventBroadcastEmail(
+      {
+        params: { id: 'evt_1' },
+        body: { recipientEmails: ['stranger@example.com'] },
+      } as unknown as Request,
+      mockRes as Response
+    );
+    expect(mockRes.status).toHaveBeenCalledWith(400);
+    expect(mockAlertPort.reportError).not.toHaveBeenCalled();
+
+    mockSendBroadcast.execute.mockRejectedValueOnce(
+      new Error('Resend failed to send event broadcast email: Upstream timeout')
+    );
+    await broadcastController.sendEventBroadcastEmail(
+      {
+        params: { id: 'evt_1' },
+        body: { recipientEmails: ['a@example.com'] },
+      } as unknown as Request,
+      mockRes as Response
+    );
+    expect(mockRes.status).toHaveBeenCalledWith(500);
+    expect(mockAlertPort.reportError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: 'EMAIL_DELIVERY_FAILURE',
+        operation: 'POST /api/events/:id/emails/send',
+      })
+    );
+  });
 });

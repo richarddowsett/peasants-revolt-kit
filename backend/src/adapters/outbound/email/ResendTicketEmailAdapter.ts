@@ -3,20 +3,29 @@ import path from 'path';
 import QRCode from 'qrcode';
 import { Resend } from 'resend';
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
-import { EmailOutboundPort } from '../../../domain/ports/outbound/EmailOutboundPort';
+import {
+  EmailOutboundPort,
+  SendEventBroadcastEmailInput,
+  SendEventBroadcastEmailResult,
+} from '../../../domain/ports/outbound/EmailOutboundPort';
 import { ErrorAlertOutboundPort } from '../../../domain/ports/outbound/ErrorAlertOutboundPort';
 import { markErrorAsAlerted } from '../observability/ErrorObservabilityAdapter';
 import {
   ClubEvent,
-  DEFAULT_EVENTS_FROM_EMAIL,
   EventTicket,
-  getDefaultEventsFromEmail,
-  isQaEnvironment,
+  resolveEventFromEmail,
 } from '../../../domain/entities/ClubEvent';
+import {
+  chunkRecipientsForBcc,
+  MAX_BCC_RECIPIENTS_PER_BATCH,
+} from '../../../domain/entities/EventBroadcastEmail';
+import { buildEventBroadcastEmailHtml } from '../../../domain/utils/eventBroadcastEmailTemplate';
 
 export interface ResendEmailPayload {
   from: string;
   to: string[];
+  bcc?: string[];
+  replyTo?: string;
   subject: string;
   html: string;
   attachments?: Array<{
@@ -262,12 +271,7 @@ export class ResendTicketEmailAdapter implements EmailOutboundPort {
       const logoBuffer = customLogoUrl ? null : this.loadClubLogoBuffer();
       const html = this.buildTicketEmailHtml(ticket, event, Boolean(logoBuffer));
 
-      const defaultFrom = getDefaultEventsFromEmail();
-      const configuredFrom = event.fromEmail?.trim();
-      const fromAddress =
-        isQaEnvironment() && (!configuredFrom || configuredFrom === DEFAULT_EVENTS_FROM_EMAIL)
-          ? defaultFrom
-          : configuredFrom || defaultFrom;
+      const fromAddress = resolveEventFromEmail(event);
       const subject = `Your Peasants Running Club Ticket: ${event.title} (${ticket.id})`;
 
       const apiKey = await this.resolveResendApiKey();
@@ -341,5 +345,133 @@ export class ResendTicketEmailAdapter implements EmailOutboundPort {
       }
       throw err;
     }
+  }
+
+  async sendEventBroadcastEmail(
+    input: SendEventBroadcastEmailInput
+  ): Promise<SendEventBroadcastEmailResult> {
+    const batches = chunkRecipientsForBcc(
+      input.bccRecipients,
+      MAX_BCC_RECIPIENTS_PER_BATCH
+    );
+
+    const customLogoUrl = (input.event.logoUrl || '').trim();
+    const logoBuffer = customLogoUrl ? null : this.loadClubLogoBuffer();
+    const html = buildEventBroadcastEmailHtml({
+      event: input.event,
+      subject: input.subject,
+      markdownBody: input.markdownBody,
+      includeEventDetails: input.includeEventDetails,
+      logoMode: 'email_delivery',
+      hasInlineLogo: Boolean(logoBuffer),
+    });
+
+    const apiKey = await this.resolveResendApiKey();
+    if (!apiKey) {
+      console.log(
+        `[ResendTicketEmailAdapter Preview] No Resend API key configured in Secret Manager or env. Simulated sending broadcast email "${input.subject}" for event ${input.event.id} from '${input.fromAddress}' via BCC to ${input.bccRecipients.length} recipient(s) across ${batches.length} batch(es).`
+      );
+      return {
+        sentCount: input.bccRecipients.length,
+        batchCount: batches.length,
+        totalBatches: batches.length,
+        messageIds: batches.map(
+          (_b, idx) => `simulated_broadcast_${input.event.id}_${idx + 1}`
+        ),
+        status: 'sent',
+      };
+    }
+
+    const resend = this.resendFactory(apiKey);
+    const attachments: Array<{
+      filename: string;
+      content: Buffer;
+      contentId?: string;
+    }> = [];
+
+    if (logoBuffer) {
+      attachments.push({
+        filename: 'logo.png',
+        content: logoBuffer,
+        contentId: 'club-logo',
+      });
+    }
+
+    const messageIds: string[] = [];
+    let sentCount = 0;
+
+    for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+      const bccBatch = batches[batchIndex];
+      try {
+        const response = await resend.emails.send({
+          from: input.fromAddress,
+          to: [input.fromAddress],
+          bcc: bccBatch,
+          ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+          subject: input.subject,
+          html,
+          ...(attachments.length > 0 ? { attachments } : {}),
+        });
+
+        if (response?.error) {
+          throw new Error(
+            `Resend failed to send event broadcast email: ${
+              response.error.message || JSON.stringify(response.error)
+            }`
+          );
+        }
+
+        const messageId =
+          response?.data?.id || `resend_broadcast_${input.event.id}_${batchIndex + 1}`;
+        messageIds.push(messageId);
+        sentCount += bccBatch.length;
+      } catch (err: unknown) {
+        if (this.errorAlertPort) {
+          await this.errorAlertPort.reportError({
+            category: 'EMAIL_DELIVERY_FAILURE',
+            operation: 'ResendTicketEmailAdapter.sendEventBroadcastEmail',
+            errorMessage:
+              (err as Error).message || 'Event broadcast email delivery failed',
+            stack: (err as Error).stack,
+            metadata: {
+              eventId: input.event.id,
+              eventTitle: input.event.title,
+              subject: input.subject,
+              totalRecipients: input.bccRecipients.length,
+              sentSoFar: sentCount,
+              failedBatchIndex: batchIndex + 1,
+              totalBatches: batches.length,
+            },
+          });
+          markErrorAsAlerted(err);
+        }
+
+        if (sentCount > 0) {
+          return {
+            sentCount,
+            batchCount: messageIds.length,
+            totalBatches: batches.length,
+            messageIds,
+            status: 'partially_sent',
+            failureReason:
+              (err as Error).message || 'Remaining BCC batch failed to send.',
+          };
+        }
+
+        throw err;
+      }
+    }
+
+    console.log(
+      `[ResendTicketEmailAdapter] Sent event broadcast email for event ${input.event.id} via BCC to ${sentCount} recipient(s) across ${messageIds.length} batch(es).`
+    );
+
+    return {
+      sentCount,
+      batchCount: messageIds.length,
+      totalBatches: batches.length,
+      messageIds,
+      status: 'sent',
+    };
   }
 }

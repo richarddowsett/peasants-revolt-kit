@@ -73,6 +73,18 @@ apiRouter.post('/events/:id/tickets', (req, res) => eventsController.purchaseTic
 apiRouter.get('/events/:id/tickets', requireAdminAuth, (req, res) =>
   eventsController.listEventTickets(req, res)
 );
+apiRouter.get('/events/:id/emails', requireAdminAuth, (req, res) =>
+  eventsController.listEventBroadcastEmails(req, res)
+);
+apiRouter.get('/events/:id/emails/recipients', requireAdminAuth, (req, res) =>
+  eventsController.listEventBroadcastRecipients(req, res)
+);
+apiRouter.post('/events/:id/emails/preview', requireAdminAuth, (req, res) =>
+  eventsController.previewEventBroadcastEmail(req, res)
+);
+apiRouter.post('/events/:id/emails/send', requireAdminAuth, (req, res) =>
+  eventsController.sendEventBroadcastEmail(req, res)
+);
 apiRouter.patch('/event-tickets/:ticketId/status', requireAdminAuth, (req, res) =>
   eventsController.updateTicketStatus(req, res)
 );

@@ -184,4 +184,125 @@ describe('ResendTicketEmailAdapter', () => {
       })
     );
   });
+
+  it('sends bulk broadcast emails via BCC in chunks of 49 with event fromAddress in To', async () => {
+    process.env.RESEND_API_KEY = 're_test_bulk_key';
+    process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8085';
+
+    let callCounter = 0;
+    const mockSend = vi.fn().mockImplementation(async () => {
+      callCounter += 1;
+      return {
+        data: { id: `resend_bulk_${callCounter}` },
+        error: null,
+      };
+    });
+
+    const adapter = new ResendTicketEmailAdapter(undefined, () => ({
+      emails: { send: mockSend },
+    }));
+
+    const sixtyRecipients = Array.from(
+      { length: 60 },
+      (_, idx) => `runner${idx + 1}@example.com`
+    );
+
+    const result = await adapter.sendEventBroadcastEmail({
+      event: sampleEvent,
+      fromAddress: sampleEvent.fromEmail,
+      replyTo: 'organiser@peasants.store',
+      subject: 'Christmas Party Update',
+      markdownBody: 'Doors open at **7:30pm**!',
+      includeEventDetails: true,
+      bccRecipients: sixtyRecipients,
+    });
+
+    expect(result).toEqual({
+      sentCount: 60,
+      batchCount: 2,
+      totalBatches: 2,
+      messageIds: ['resend_bulk_1', 'resend_bulk_2'],
+      status: 'sent',
+    });
+
+    expect(mockSend).toHaveBeenCalledTimes(2);
+
+    const firstCallPayload = mockSend.mock.calls[0][0];
+    expect(firstCallPayload.from).toBe(sampleEvent.fromEmail);
+    expect(firstCallPayload.to).toEqual([sampleEvent.fromEmail]);
+    expect(firstCallPayload.replyTo).toBe('organiser@peasants.store');
+    expect(firstCallPayload.bcc).toHaveLength(49);
+    expect(firstCallPayload.html).toContain('Peasants Revolt Running Club');
+    expect(firstCallPayload.html).toContain('7:30pm');
+
+    const secondCallPayload = mockSend.mock.calls[1][0];
+    expect(secondCallPayload.to).toEqual([sampleEvent.fromEmail]);
+    expect(secondCallPayload.bcc).toHaveLength(11);
+  });
+
+  it('returns partially_sent and reports EMAIL_DELIVERY_FAILURE without PII if a second BCC batch fails', async () => {
+    process.env.RESEND_API_KEY = 're_test_bulk_key';
+    process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8085';
+
+    const mockSend = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { id: 'batch_1_ok' }, error: null })
+      .mockResolvedValueOnce({
+        data: null,
+        error: { message: 'Rate limit exceeded' },
+      });
+
+    const mockErrorAlertPort = {
+      reportError: vi.fn().mockResolvedValue({ logged: true, emailSent: false }),
+    };
+
+    const adapter = new ResendTicketEmailAdapter(
+      undefined,
+      () => ({ emails: { send: mockSend } }),
+      mockErrorAlertPort
+    );
+
+    const fiftyTwoRecipients = Array.from(
+      { length: 52 },
+      (_, idx) => `runner${idx + 1}@example.com`
+    );
+
+    const result = await adapter.sendEventBroadcastEmail({
+      event: sampleEvent,
+      fromAddress: sampleEvent.fromEmail,
+      subject: 'Batch Test',
+      markdownBody: 'Hello runners',
+      includeEventDetails: false,
+      bccRecipients: fiftyTwoRecipients,
+    });
+
+    expect(result.status).toBe('partially_sent');
+    expect(result.sentCount).toBe(49);
+    expect(result.batchCount).toBe(1);
+    expect(result.failureReason).toContain('Rate limit exceeded');
+
+    expect(mockErrorAlertPort.reportError).toHaveBeenCalledTimes(1);
+    const reportedArg = mockErrorAlertPort.reportError.mock.calls[0][0];
+    expect(reportedArg.category).toBe('EMAIL_DELIVERY_FAILURE');
+    expect(JSON.stringify(reportedArg.metadata)).not.toContain('@example.com');
+  });
+
+  it('simulates broadcast email sending when no Resend API key is configured', async () => {
+    delete process.env.RESEND_API_KEY;
+    process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8085';
+
+    const adapter = new ResendTicketEmailAdapter();
+    const result = await adapter.sendEventBroadcastEmail({
+      event: sampleEvent,
+      fromAddress: sampleEvent.fromEmail,
+      subject: 'Local Dev Preview',
+      markdownBody: 'Simulated send',
+      includeEventDetails: true,
+      bccRecipients: ['a@example.com', 'b@example.com'],
+    });
+
+    expect(result.status).toBe('sent');
+    expect(result.sentCount).toBe(2);
+    expect(result.messageIds).toEqual(['simulated_broadcast_evt_xmas_2026_1']);
+  });
 });
