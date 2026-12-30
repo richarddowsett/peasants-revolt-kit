@@ -36,11 +36,13 @@ describe('StoreHeader Component', () => {
     vi.clearAllMocks();
   });
 
-  it('renders store branding title and basket count', () => {
+  it('renders store branding title, swaps navigation link, and basket count', () => {
     render(<StoreHeader cartItemCount={3} onOpenCart={vi.fn()} />);
 
     expect(screen.getByText('Peasants Running Kit')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();
+    const swapsLink = screen.getByRole('link', { name: /swaps/i });
+    expect(swapsLink).toHaveAttribute('href', '/swaps');
   });
 
   it('calls onOpenCart when basket button is clicked', () => {

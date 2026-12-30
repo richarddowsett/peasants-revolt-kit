@@ -20,13 +20,15 @@ import { isEventTicketOrderType } from '@/domain/models/ClubEvent';
 import { Lock, Plus, Trash2, Edit3, CheckCircle, Package, ArrowLeft, RefreshCw, Upload, Loader2, Star, Eye, EyeOff, Ruler, Send, Store, AlertTriangle, Printer, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import EventsAdminPanel from '@/components/EventsAdminPanel';
+import SwapsAdminPanel from '@/components/SwapsAdminPanel';
 
-type AdminTab = 'products' | 'orders' | 'events';
+type AdminTab = 'products' | 'orders' | 'events' | 'swaps';
 
 const ADMIN_TAB_PATHS: Record<AdminTab, string> = {
   products: '/admin/catalogue',
   orders: '/admin/orders',
   events: '/admin/events',
+  swaps: '/admin/swaps',
 };
 
 function getTabFromPathname(pathname: string, fallback: AdminTab = 'orders'): AdminTab {
@@ -36,6 +38,9 @@ function getTabFromPathname(pathname: string, fallback: AdminTab = 'orders'): Ad
   }
   if (normalized.endsWith('/admin/events')) {
     return 'events';
+  }
+  if (normalized.endsWith('/admin/swaps')) {
+    return 'swaps';
   }
   if (normalized.endsWith('/admin/orders')) {
     return 'orders';
@@ -611,6 +616,17 @@ export default function AdminCMSPage() {
           >
             Products Catalogue ({products.length})
           </button>
+          <button
+            onClick={() => handleTabChange('swaps')}
+            data-testid="admin-tab-swaps"
+            className={`py-4 text-xs font-extrabold border-b-2 transition ${
+              activeTab === 'swaps'
+                ? 'border-[rgb(155,165,130)] text-[rgb(82,94,62)]'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            Kit Swaps
+          </button>
         </div>
       </div>
 
@@ -925,6 +941,8 @@ export default function AdminCMSPage() {
               </div>
             )}
           </div>
+        ) : activeTab === 'swaps' ? (
+          <SwapsAdminPanel />
         ) : (
           <EventsAdminPanel />
         )}

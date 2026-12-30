@@ -12,6 +12,7 @@ import {
   Ticket,
   ArrowRight,
   Sparkles,
+  ArrowLeftRight,
 } from 'lucide-react';
 
 export default function StoreHoldingPage() {
@@ -44,6 +45,14 @@ export default function StoreHoldingPage() {
             >
               <Calendar size={14} />
               <span>Club Events</span>
+            </Link>
+            <Link
+              href="/swaps"
+              data-testid="holding-page-header-swaps-button"
+              className="text-slate-200 hover:text-white transition flex items-center gap-1.5 font-semibold px-3 py-1.5 rounded-xl hover:bg-slate-800"
+            >
+              <ArrowLeftRight size={14} className="text-[rgb(155,165,130)]" />
+              <span>Kit Swaps</span>
             </Link>
             <Link
               href="/store/orders"
@@ -139,6 +148,16 @@ export default function StoreHoldingPage() {
             >
               <Package size={16} />
               <span>Track Existing Order</span>
+            </Link>
+
+            {/* Kit Swaps Link */}
+            <Link
+              href="/swaps"
+              data-testid="holding-page-swaps-button"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[rgb(242,245,236)] hover:bg-[rgb(230,236,218)] text-[rgb(82,94,62)] border border-[rgb(205,215,185)] text-xs sm:text-sm font-bold px-5 py-3.5 rounded-2xl transition"
+            >
+              <ArrowLeftRight size={16} />
+              <span>Kit Swap Board</span>
             </Link>
           </div>
 

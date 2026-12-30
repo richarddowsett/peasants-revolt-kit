@@ -394,3 +394,77 @@ export async function sendEventBroadcastEmail(
   );
   return handleResponse(res, 'Failed to send event bulk email', { notifyOn401: true });
 }
+
+export async function fetchPublicSwaps() {
+  const res = await fetch(`${API_BASE}/swaps`, { cache: 'no-store' });
+  return handleResponse(res, 'Failed to fetch kit swaps');
+}
+
+export async function createKitSwap(payload: {
+  memberName: string;
+  productId: string;
+  genderFit: 'men' | 'women' | 'unisex';
+  haveSize: string;
+  wantSize: string;
+  notes?: string;
+}) {
+  const res = await fetch(`${API_BASE}/swaps`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res, 'Failed to add kit swap');
+}
+
+export async function fetchAdminSwaps() {
+  const res = await fetch(
+    `${API_BASE}/admin/swaps`,
+    withAdminGetOptions({ cache: 'no-store' })
+  );
+  return handleResponse(res, 'Failed to fetch admin swaps', { notifyOn401: true });
+}
+
+export async function completeSwapMatch(matchId: string) {
+  const adminHeaders = getAdminAuthHeaders();
+  const res = await fetch(
+    `${API_BASE}/admin/swaps/matches/${encodeURIComponent(matchId)}/complete`,
+    {
+      method: 'PATCH',
+      ...(Object.keys(adminHeaders).length > 0 ? { headers: adminHeaders } : {}),
+    }
+  );
+  return handleResponse(res, 'Failed to mark swap match as completed', { notifyOn401: true });
+}
+
+export async function dissolveSwapMatch(matchId: string) {
+  const adminHeaders = getAdminAuthHeaders();
+  const res = await fetch(
+    `${API_BASE}/admin/swaps/matches/${encodeURIComponent(matchId)}`,
+    {
+      method: 'DELETE',
+      ...(Object.keys(adminHeaders).length > 0 ? { headers: adminHeaders } : {}),
+    }
+  );
+  return handleResponse(res, 'Failed to dissolve swap match', { notifyOn401: true });
+}
+
+export async function deleteKitSwap(swapId: string) {
+  const adminHeaders = getAdminAuthHeaders();
+  const res = await fetch(
+    `${API_BASE}/admin/swaps/${encodeURIComponent(swapId)}`,
+    {
+      method: 'DELETE',
+      ...(Object.keys(adminHeaders).length > 0 ? { headers: adminHeaders } : {}),
+    }
+  );
+  return handleResponse(res, 'Failed to delete kit swap', { notifyOn401: true });
+}
+
+export async function recalculateSwapMatches() {
+  const adminHeaders = getAdminAuthHeaders();
+  const res = await fetch(`${API_BASE}/admin/swaps/recalculate`, {
+    method: 'POST',
+    ...(Object.keys(adminHeaders).length > 0 ? { headers: adminHeaders } : {}),
+  });
+  return handleResponse(res, 'Failed to recalculate swap matches', { notifyOn401: true });
+}

@@ -29,6 +29,13 @@ import {
   fetchEventBroadcastRecipients,
   previewEventBroadcastEmail,
   sendEventBroadcastEmail,
+  fetchPublicSwaps,
+  createKitSwap,
+  fetchAdminSwaps,
+  completeSwapMatch,
+  dissolveSwapMatch,
+  deleteKitSwap,
+  recalculateSwapMatches,
   ApiError,
   getAdminToken,
   setAdminToken,
@@ -632,6 +639,91 @@ describe('Frontend API Client (lib/api)', () => {
       expect(isUnauthorizedError({ status: 500 })).toBe(false);
       expect(isUnauthorizedError(new Error('Network error'))).toBe(false);
       expect(isUnauthorizedError(null)).toBe(false);
+    });
+  });
+
+  describe('Kit Swaps API helpers', () => {
+    it('fetchPublicSwaps calls GET /api/swaps', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ openSwaps: [], confirmedMatches: [] }),
+      });
+
+      const board = await fetchPublicSwaps();
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/swaps',
+        expect.objectContaining({ cache: 'no-store' })
+      );
+      expect(board).toEqual({ openSwaps: [], confirmedMatches: [] });
+    });
+
+    it('createKitSwap posts JSON payload to /api/swaps', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ swap: { id: 'SWP-1' }, createdMatches: [] }),
+      });
+
+      const res = await createKitSwap({
+        memberName: 'Joe',
+        productId: 'jacket-1',
+        genderFit: 'men',
+        haveSize: "Men's XL",
+        wantSize: "Men's L",
+      });
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/swaps',
+        expect.objectContaining({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      expect(res.swap.id).toBe('SWP-1');
+    });
+
+    it('admin swap helpers attach admin auth token and hit expected endpoints', async () => {
+      setAdminToken('admin.jwt.token');
+
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ openSwaps: [], confirmedMatches: [], completedMatches: [], completedSwaps: [] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ match: { id: 'M1' }, swaps: [] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ dissolvedMatchId: 'M1', reopenedSwaps: [] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ deletedSwapId: 'S1', reopenedSwaps: [] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ openSwaps: [], confirmedMatches: [], totalMatchedSwaps: 0, matchCount: 0 }) });
+
+      await fetchAdminSwaps();
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        1,
+        '/api/admin/swaps',
+        expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer admin.jwt.token' }) })
+      );
+
+      await completeSwapMatch('M1');
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        2,
+        '/api/admin/swaps/matches/M1/complete',
+        expect.objectContaining({ method: 'PATCH', headers: { Authorization: 'Bearer admin.jwt.token' } })
+      );
+
+      await dissolveSwapMatch('M1');
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        3,
+        '/api/admin/swaps/matches/M1',
+        expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer admin.jwt.token' } })
+      );
+
+      await deleteKitSwap('S1');
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        4,
+        '/api/admin/swaps/S1',
+        expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer admin.jwt.token' } })
+      );
+
+      await recalculateSwapMatches();
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        5,
+        '/api/admin/swaps/recalculate',
+        expect.objectContaining({ method: 'POST', headers: { Authorization: 'Bearer admin.jwt.token' } })
+      );
     });
   });
 });

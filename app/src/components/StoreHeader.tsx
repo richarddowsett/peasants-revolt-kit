@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { ShoppingBag, LogOut, PackageCheck, Lock, LogIn, Ticket } from 'lucide-react';
+import { ShoppingBag, LogOut, PackageCheck, Lock, LogIn, Ticket, ArrowLeftRight } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { signOut, onAuthStateChanged, User } from 'firebase/auth';
 
@@ -58,6 +58,16 @@ export default function StoreHeader({
           >
             <Ticket size={16} />
             <span className="hidden sm:inline">Events</span>
+          </Link>
+
+          {/* Kit Swaps Link */}
+          <Link
+            href="/swaps"
+            data-testid="header-swaps-link"
+            className="flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-[rgb(82,94,62)] bg-slate-100 hover:bg-[rgb(242,245,236)] p-2 sm:px-3 sm:py-2 rounded-xl transition"
+          >
+            <ArrowLeftRight size={16} />
+            <span className="hidden sm:inline">Swaps</span>
           </Link>
 
           {/* My Orders Link */}

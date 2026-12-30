@@ -70,5 +70,13 @@ describe('StoreHoldingPage', () => {
     expect(headerEventsBtn).toBeInTheDocument();
     expect(headerEventsBtn).toHaveAttribute('href', '/events');
     expect(headerEventsBtn).toHaveTextContent(/Club Events/i);
+
+    const swapsBtn = screen.getByTestId('holding-page-swaps-button');
+    expect(swapsBtn).toBeInTheDocument();
+    expect(swapsBtn).toHaveAttribute('href', '/swaps');
+
+    const headerSwapsBtn = screen.getByTestId('holding-page-header-swaps-button');
+    expect(headerSwapsBtn).toBeInTheDocument();
+    expect(headerSwapsBtn).toHaveAttribute('href', '/swaps');
   });
 });
