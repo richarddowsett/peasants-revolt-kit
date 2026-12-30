@@ -202,6 +202,7 @@ describe('FirestoreEventTicketRepositoryAdapter', () => {
         userName: 'John Runner',
         userEmail: 'john@example.com',
         paymentLinkGenerator: (ref, price) => `https://monzo.me/${price}?d=${ref}`,
+        now: new Date('2026-11-10T12:00:00.000Z'),
       });
 
       expect(ticket.id).toBe('PRRC-EVT-2026-0001');
@@ -249,6 +250,7 @@ describe('FirestoreEventTicketRepositoryAdapter', () => {
         userName: 'Free Runner',
         userEmail: 'free@example.com',
         paymentLinkGenerator,
+        now: new Date('2026-11-10T12:00:00.000Z'),
       });
 
       expect(ticket.id).toBe('PRRC-EVT-2026-0001');
@@ -286,6 +288,7 @@ describe('FirestoreEventTicketRepositoryAdapter', () => {
           userName: 'John Runner',
           userEmail: 'john@example.com',
           paymentLinkGenerator: () => 'link',
+          now: new Date('2026-11-10T12:00:00.000Z'),
         })
       ).rejects.toThrow('Sorry, this event is sold out!');
     });
@@ -362,6 +365,7 @@ describe('FirestoreEventTicketRepositoryAdapter', () => {
         userName: 'Bob Runner',
         userEmail: 'bob@example.com',
         paymentLinkGenerator: () => 'link',
+        now: new Date('2026-11-10T12:00:00.000Z'),
       });
 
       expect(ticket.id).toBe('PRRC-EVT-2026-0002');
