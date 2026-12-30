@@ -8,6 +8,7 @@ import { FirestoreAdminFeatureFlagRepositoryAdapter } from '../adapters/outbound
 import { FirestoreEventRepositoryAdapter } from '../adapters/outbound/db/FirestoreEventRepositoryAdapter';
 import { FirestoreEventTicketRepositoryAdapter } from '../adapters/outbound/db/FirestoreEventTicketRepositoryAdapter';
 import { FirestoreEventBroadcastEmailRepositoryAdapter } from '../adapters/outbound/db/FirestoreEventBroadcastEmailRepositoryAdapter';
+import { FirestoreSwapRepositoryAdapter } from '../adapters/outbound/db/FirestoreSwapRepositoryAdapter';
 import { ResendTicketEmailAdapter } from '../adapters/outbound/email/ResendTicketEmailAdapter';
 import { ErrorObservabilityAdapter } from '../adapters/outbound/observability/ErrorObservabilityAdapter';
 import { createGlobalErrorMiddleware } from '../adapters/inbound/http/errorMiddleware';
@@ -38,6 +39,15 @@ import {
   PreviewEventBroadcastEmailUseCase,
   SendEventBroadcastEmailUseCase,
 } from '../domain/usecases/EventBroadcastEmailUseCases';
+import {
+  CompleteSwapMatchUseCase,
+  CreateSwapUseCase,
+  DeleteSwapUseCase,
+  DissolveSwapMatchUseCase,
+  ListAdminSwapsUseCase,
+  ListPublicSwapsUseCase,
+  RecalculateSwapMatchesUseCase,
+} from '../domain/usecases/SwapsUseCases';
 
 // Driving (Inbound) HTTP Controllers
 import { ProductsController } from '../adapters/inbound/http/ProductsController';
@@ -46,6 +56,7 @@ import { AdminController } from '../adapters/inbound/http/AdminController';
 import { UploadController } from '../adapters/inbound/http/UploadController';
 import { FeatureFlagsController } from '../adapters/inbound/http/FeatureFlagsController';
 import { EventsController } from '../adapters/inbound/http/EventsController';
+import { SwapsController } from '../adapters/inbound/http/SwapsController';
 
 // 1. Instantiate Driven (Outbound) Adapters
 const productRepoAdapter = new FirestoreAdminProductRepositoryAdapter();
@@ -57,6 +68,7 @@ const featureFlagRepoAdapter = new FirestoreAdminFeatureFlagRepositoryAdapter();
 const eventRepoAdapter = new FirestoreEventRepositoryAdapter();
 const eventTicketRepoAdapter = new FirestoreEventTicketRepositoryAdapter();
 const eventBroadcastEmailRepoAdapter = new FirestoreEventBroadcastEmailRepositoryAdapter();
+const swapRepoAdapter = new FirestoreSwapRepositoryAdapter();
 export const errorObservabilityAdapter = new ErrorObservabilityAdapter();
 const ticketEmailAdapter = new ResendTicketEmailAdapter(
   undefined,
@@ -118,6 +130,14 @@ const updateOrderStatusUseCase = new UpdateOrderStatusUseCase(
   updateEventTicketStatusUseCase
 );
 
+const listPublicSwapsUseCase = new ListPublicSwapsUseCase(swapRepoAdapter);
+const listAdminSwapsUseCase = new ListAdminSwapsUseCase(swapRepoAdapter);
+const createSwapUseCase = new CreateSwapUseCase(swapRepoAdapter, productRepoAdapter);
+const completeSwapMatchUseCase = new CompleteSwapMatchUseCase(swapRepoAdapter);
+const dissolveSwapMatchUseCase = new DissolveSwapMatchUseCase(swapRepoAdapter);
+const deleteSwapUseCase = new DeleteSwapUseCase(swapRepoAdapter);
+const recalculateSwapMatchesUseCase = new RecalculateSwapMatchesUseCase(swapRepoAdapter);
+
 // 3. Instantiate Driving (Inbound) HTTP Controllers (Injecting Core Use Cases / Ports)
 export const productsController = new ProductsController(
   getProductsUseCase,
@@ -161,5 +181,15 @@ export const eventsController = new EventsController(
   listEventBroadcastEmailsUseCase,
   previewEventBroadcastEmailUseCase,
   sendEventBroadcastEmailUseCase
+);
+export const swapsController = new SwapsController(
+  listPublicSwapsUseCase,
+  listAdminSwapsUseCase,
+  createSwapUseCase,
+  completeSwapMatchUseCase,
+  dissolveSwapMatchUseCase,
+  deleteSwapUseCase,
+  recalculateSwapMatchesUseCase,
+  errorObservabilityAdapter
 );
 export const globalErrorMiddleware = createGlobalErrorMiddleware(errorObservabilityAdapter);

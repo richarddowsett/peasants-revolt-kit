@@ -7,6 +7,7 @@ import {
   uploadController,
   featureFlagsController,
   eventsController,
+  swapsController,
   requireAdminAuth,
 } from '../../../config/container';
 
@@ -90,4 +91,23 @@ apiRouter.patch('/event-tickets/:ticketId/status', requireAdminAuth, (req, res) 
 );
 apiRouter.post('/event-tickets/:ticketId/resend-email', requireAdminAuth, (req, res) =>
   eventsController.resendTicketEmail(req, res)
+);
+
+// Kit Swaps (Public & Admin)
+apiRouter.get('/swaps', (req, res) => swapsController.listPublicSwaps(req, res));
+apiRouter.post('/swaps', (req, res) => swapsController.createSwap(req, res));
+apiRouter.get('/admin/swaps', requireAdminAuth, (req, res) =>
+  swapsController.listAdminSwaps(req, res)
+);
+apiRouter.post('/admin/swaps/recalculate', requireAdminAuth, (req, res) =>
+  swapsController.recalculateMatches(req, res)
+);
+apiRouter.patch('/admin/swaps/matches/:matchId/complete', requireAdminAuth, (req, res) =>
+  swapsController.completeMatch(req, res)
+);
+apiRouter.delete('/admin/swaps/matches/:matchId', requireAdminAuth, (req, res) =>
+  swapsController.dissolveMatch(req, res)
+);
+apiRouter.delete('/admin/swaps/:swapId', requireAdminAuth, (req, res) =>
+  swapsController.deleteSwap(req, res)
 );
