@@ -46,6 +46,8 @@ export default defineConfig({
           command: 'npm run emulator',
           url: 'http://127.0.0.1:8085',
           reuseExistingServer: !process.env.CI,
+          stdout: 'pipe',
+          stderr: 'pipe',
           timeout: 120 * 1000,
         },
         {
